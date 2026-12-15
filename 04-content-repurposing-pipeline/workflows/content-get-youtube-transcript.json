@@ -1,0 +1,394 @@
+{
+  "name": "Content · Get YouTube transcript",
+  "nodes": [
+    {
+      "id": "c9518da4-4de3-4db4-9b16-e1de5269d340",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -78,
+        -660
+      ],
+      "parameters": {
+        "content": "## Get YouTube transcript (free, no API key)\n**In:** `video_url`  **Out:** `{ ok, source_type, source_quality, title, author, text }`\n\nAsks YouTube's public player endpoint (the same one the mobile app uses) for caption tracks, prefers human English captions, then auto-captions, then any track, and downloads them (JSON3 or timedtext XML, both parsed).\nNo captions → falls back to the video description and says so (`source_quality: description_only`).\n\n⚠️ Unofficial endpoint: can change without notice. For production use the YouTube Data API captions endpoint with OAuth (owner videos) or a transcript provider.",
+        "height": 440,
+        "width": 1664,
+        "color": 5
+      }
+    },
+    {
+      "id": "6599ac44-db39-44c5-a359-ce77f63fdc83",
+      "name": "When a video is requested",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "video_url",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "0ade7007-eba4-433c-a3bf-9c59cb0b045e",
+      "name": "Get video id",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6c7ab448-d871-4309-a96b-4a5ded3352ae",
+              "name": "video_id",
+              "value": "={{ ($json.video_url.match(/(?:v=|youtu\\.be\\/|shorts\\/|embed\\/)([A-Za-z0-9_-]{11})/) || [])[1] || '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f915e0d6-c63c-4fb8-b5dd-c28da9c82a84",
+      "name": "Ask YouTube for caption tracks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.youtube.com/youtubei/v1/player",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ context: { client: { clientName: 'ANDROID', clientVersion: '20.10.38', androidSdkVersion: 30, hl: 'en' } }, videoId: $json.video_id }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "ed095fd9-ecc9-4fa4-8539-ad3bfea53fbc",
+      "name": "Pick best caption track",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        780,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "93e9b67a-d57f-41b5-9eff-5bc11e94aabb",
+              "name": "title",
+              "value": "={{ $json.videoDetails?.title || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "dec84eb3-860e-46c6-8db9-8cbab3507749",
+              "name": "author",
+              "value": "={{ $json.videoDetails?.author || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "4b580446-5e00-4736-b188-2f3482a79e0d",
+              "name": "description",
+              "value": "={{ $json.videoDetails?.shortDescription || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "31d87a9c-6877-44f3-825f-c893ec08ada8",
+              "name": "track_url",
+              "value": "={{ (() => { const t = $json.captions?.playerCaptionsTracklistRenderer?.captionTracks || []; const best = t.find(x => x.languageCode === 'en' && x.kind !== 'asr') || t.find(x => (x.languageCode || '').startsWith('en')) || t[0]; return best ? best.baseUrl + '&fmt=json3' : ''; })() }}",
+              "type": "string"
+            },
+            {
+              "id": "a743d881-18a4-44f2-a5cb-dbb2877994b4",
+              "name": "playable",
+              "value": "={{ $json.playabilityStatus?.status || 'UNKNOWN' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1b7289fd-5c23-4d79-9174-c8c67c8bf13b",
+      "name": "Has captions?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1040,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "05351c31-4eba-4f2e-b0b6-54f91da0c8a1",
+              "leftValue": "={{ $json.track_url }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "a5d0ab46-50db-4309-bd56-3f8e38a38bcf",
+      "name": "Download captions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000,
+      "onError": "continueErrorOutput",
+      "position": [
+        1300,
+        -100
+      ],
+      "parameters": {
+        "url": "={{ $json.track_url }}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "98735d2e-0f85-478d-96cd-08a6704acad1",
+      "name": "Return transcript",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1612,
+        -140
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cbb627b5-9d86-4d60-a226-3685425003ef",
+              "name": "ok",
+              "value": "={{ true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "76bcbeb8-029d-4cdc-b314-ef55cf0e89ff",
+              "name": "source_type",
+              "value": "youtube",
+              "type": "string"
+            },
+            {
+              "id": "0f2055dc-23e5-4251-9515-4c0b25148f6d",
+              "name": "source_quality",
+              "value": "transcript",
+              "type": "string"
+            },
+            {
+              "id": "97c4ffd6-14bc-483a-9204-a659f200a70c",
+              "name": "title",
+              "value": "={{ $('Pick best caption track').first().json.title }}",
+              "type": "string"
+            },
+            {
+              "id": "7832d138-c900-44b1-b300-64a56a956467",
+              "name": "author",
+              "value": "={{ $('Pick best caption track').first().json.author }}",
+              "type": "string"
+            },
+            {
+              "id": "dbee8c38-9646-4453-abeb-c43f858f59ca",
+              "name": "text",
+              "value": "={{ (typeof $json.data === 'string' ? ($json.data.match(/<p[^>]*>[\\s\\S]*?<\\/p>/g) || []).map(p => p.replace(/<[^>]+>/g, '')) : ($json.events || []).filter(e => e.segs).map(e => e.segs.map(s => s.utf8).join(''))).join(' ').replace(/&#39;/g, \"'\").replace(/&quot;/g, '\"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\\s+/g, ' ').trim().slice(0, 30000) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8342eb40-10b2-4ca0-87e8-1dd8faf47bb6",
+      "name": "Return description only",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1612,
+        100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d2ebe8bf-af4e-48e0-b866-de42c0aeba1b",
+              "name": "ok",
+              "value": "={{ ($('Pick best caption track').first().json.description || '').length > 200 }}",
+              "type": "boolean"
+            },
+            {
+              "id": "69266799-5b8e-4684-8f58-82a2588fb4b6",
+              "name": "source_type",
+              "value": "youtube",
+              "type": "string"
+            },
+            {
+              "id": "11e79571-0787-4403-a372-fe6a987d3fab",
+              "name": "source_quality",
+              "value": "description_only",
+              "type": "string"
+            },
+            {
+              "id": "4b6132b2-5420-48e2-9180-98a839a76df9",
+              "name": "title",
+              "value": "={{ $('Pick best caption track').first().json.title }}",
+              "type": "string"
+            },
+            {
+              "id": "7a90c35e-8a3e-47b7-96e4-24ab01bddc27",
+              "name": "author",
+              "value": "={{ $('Pick best caption track').first().json.author }}",
+              "type": "string"
+            },
+            {
+              "id": "1afeef0e-76aa-49f8-b5a2-7ad0f2c6877a",
+              "name": "text",
+              "value": "={{ $('Pick best caption track').first().json.description }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "When a video is requested": {
+      "main": [
+        [
+          {
+            "node": "Get video id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get video id": {
+      "main": [
+        [
+          {
+            "node": "Ask YouTube for caption tracks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask YouTube for caption tracks": {
+      "main": [
+        [
+          {
+            "node": "Pick best caption track",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick best caption track": {
+      "main": [
+        [
+          {
+            "node": "Has captions?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has captions?": {
+      "main": [
+        [
+          {
+            "node": "Download captions",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return description only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download captions": {
+      "main": [
+        [
+          {
+            "node": "Return transcript",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return description only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "portfolio": "Portfolio build (demo data) - credentials stripped"
+  }
+}

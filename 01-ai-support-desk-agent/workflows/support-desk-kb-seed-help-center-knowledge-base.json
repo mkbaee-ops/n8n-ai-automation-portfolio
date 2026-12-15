@@ -1,0 +1,256 @@
+{
+  "name": "Support Desk · KB: Seed help-center knowledge base",
+  "nodes": [
+    {
+      "id": "8b05f8fe-0aea-4e7c-8adb-441dca31ce40",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -78,
+        -320
+      ],
+      "parameters": {
+        "content": "## KB: Seed help-center knowledge base\n**Input:** `reason` (string)\n**Output:** `{ ok, chunks_indexed, kb_key }`\n\nLoads the help-center FAQ, splits it into chunks, embeds with Gemini `gemini-embedding-001` and writes to n8n's in-memory vector store (`brewline_support_kb`, cleared first so re-seeding is idempotent).\n\nSwap the `Help-center source` node for Google Drive / Notion / a CMS in production.",
+        "height": 300,
+        "width": 1300,
+        "color": 5
+      }
+    },
+    {
+      "id": "9ea06aae-8048-46b0-811d-1051b04d75bf",
+      "name": "When seeding is requested",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "reason",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "656591d3-9027-4d39-9191-4aa4d235699c",
+      "name": "Help-center source",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9535f8db-4178-421e-9b8c-a2702b6e45cd",
+              "name": "faq_markdown",
+              "value": "# Brewline Coffee Co. - Help Center (fictional company, demo knowledge base)\n\n## Shipping times\nOrders placed before 1 PM (Mon-Fri) are roasted and shipped the same day. Standard shipping takes 3-5 business days in the continental US. Express shipping takes 1-2 business days and costs $9.95. We do not ship on weekends or US public holidays.\n\n## Tracking an order\nEvery order gets a tracking link by email within 24 hours of shipping. Customers can also ask support for the status of an order using their order number (format BW-12345). Support only shares order details with the email address that placed the order.\n\n## Late or lost packages\nIf a package has not moved for 5 business days, or tracking shows delivered but the package is missing, support opens a carrier claim and ships a free replacement right away. The customer does not have to wait for the claim to finish.\n\n## Damaged or wrong items\nIf beans arrive damaged, the bag is torn, or the wrong roast was sent, the customer should reply with a photo within 14 days of delivery. We send a free replacement or a full refund, whichever the customer prefers. No need to return the damaged item.\n\n## Refund policy\nUnopened bags can be returned within 30 days for a full refund. Opened bags are refunded only if the coffee is damaged, stale (more than 30 days past roast date on arrival) or wrong. Refunds go back to the original payment method within 5-7 business days. Subscription shipments that already left the roastery cannot be refunded unless damaged.\n\n## Subscriptions: pause, skip or change\nSubscribers can pause for up to 3 months, skip the next delivery, change roast, grind or frequency (every 1, 2 or 4 weeks) at any time from Account > Subscription. Changes made at least 48 hours before the next roast date apply to the next box.\n\n## Cancelling a subscription\nSubscriptions can be cancelled any time from Account > Subscription > Cancel. There is no cancellation fee. If the next box is less than 48 hours from its roast date it will still ship and be charged.\n\n## Billing and charges\nSubscriptions are charged on the roast date, not the delivery date. We accept Visa, Mastercard, Amex, PayPal and Apple Pay. A double charge is almost always a pending authorization that disappears within 3 business days; if not, support refunds the duplicate.\n\n## Promo codes\nOnly one promo code can be used per order. Promo codes cannot be applied after an order is placed. The WELCOME15 code gives 15% off a first order only.\n\n## Grind options\nWe offer whole bean, espresso (fine), drip/pour-over (medium), French press (coarse) and cold brew (extra coarse). Whole bean stays fresh the longest.\n\n## Freshness and storage\nCoffee is best 7-30 days after the roast date printed on the bag. Store it in the resealable bag, away from light and heat. Do not refrigerate.\n\n## Account and login\nPassword resets are sent from no-reply@brewline.example. If the email does not arrive within 10 minutes, check spam. Support cannot see or change passwords. For a changed email address, support verifies the last order number first.\n\n## Wholesale and office orders\nCafes and offices ordering more than 10 kg per month get wholesale pricing. Wholesale requests are handled by the sales team, not support.\n\n## Contact hours and response times\nSupport answers Monday to Friday, 8 AM - 6 PM Eastern. Target first response: urgent issues within 1 hour, normal questions within 4 business hours.\n\n## Escalations\nLegal threats, chargebacks, allergic reactions or safety issues, and press enquiries are always handed to a human team lead. The AI assistant must not promise anything in these cases.\n",
+              "type": "string"
+            },
+            {
+              "id": "22d0eb38-1d24-4422-bf3f-ef38938cb764",
+              "name": "source",
+              "value": "brewline-help-center-faq.md",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0690a91b-b58b-4dba-9664-6b719e8e14de",
+      "name": "Write chunks to vector store",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreInMemory",
+      "typeVersion": 1.4,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "mode": "insert",
+        "memoryKey": {
+          "__rl": true,
+          "mode": "id",
+          "value": "brewline_support_kb"
+        },
+        "clearStore": true
+      }
+    },
+    {
+      "id": "6edc1665-07d0-4b70-b149-4af7252d8437",
+      "name": "Gemini embeddings",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        520,
+        240
+      ],
+      "parameters": {
+        "modelName": "models/gemini-embedding-001"
+      }
+    },
+    {
+      "id": "ae32b0d2-f381-4dc0-9818-950b9b1af244",
+      "name": "Load FAQ as document",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        780,
+        240
+      ],
+      "parameters": {
+        "dataType": "json",
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.faq_markdown }}",
+        "textSplittingMode": "custom",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "source",
+                "value": "={{ $json.source }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "3a347cf8-6282-468a-99ad-69c01888dd94",
+      "name": "Split by ~600 chars",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        780,
+        440
+      ],
+      "parameters": {
+        "chunkSize": 600,
+        "chunkOverlap": 60,
+        "options": {}
+      }
+    },
+    {
+      "id": "b55b5706-c760-4da9-bd5b-a7c63a975353",
+      "name": "Return",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "executeOnce": true,
+      "position": [
+        858,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bdef9698-cbb8-42e2-9687-2e90ffc25b10",
+              "name": "ok",
+              "value": "={{ true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "46577e6f-4e05-49cd-b3f7-e49d0f4fa0af",
+              "name": "chunks_indexed",
+              "value": "={{ $input.all().length }}",
+              "type": "number"
+            },
+            {
+              "id": "676c2535-ab01-440f-bd20-134468dad64f",
+              "name": "kb_key",
+              "value": "brewline_support_kb",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "When seeding is requested": {
+      "main": [
+        [
+          {
+            "node": "Help-center source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Help-center source": {
+      "main": [
+        [
+          {
+            "node": "Write chunks to vector store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write chunks to vector store": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini embeddings": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Write chunks to vector store",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load FAQ as document": {
+      "ai_document": [
+        [
+          {
+            "node": "Write chunks to vector store",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split by ~600 chars": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Load FAQ as document",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "portfolio": "Portfolio build (demo data) - credentials stripped"
+  }
+}

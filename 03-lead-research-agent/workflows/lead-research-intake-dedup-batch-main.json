@@ -1,0 +1,1220 @@
+{
+  "name": "Lead Research · Intake, dedup & batch [MAIN]",
+  "nodes": [
+    {
+      "id": "a8d1d323-3b90-4e07-b7d4-cb69bb89be3e",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -78,
+        -860
+      ],
+      "parameters": {
+        "content": "## Lead research agent · Intake  (Portfolio build, demo data)\nThree ways in, one normalised lead shape:\n- **Form** (single lead, public form URL)\n- **Webhook** `POST /webhook/leads/batch` `{ leads: [...] }` → 202 immediately\n- **Schedule** (hourly) picks up CRM rows a person added with status `new`\n\nThen: in-batch dedup (email) → **Compare Datasets** against the CRM (skip anyone already researched) → mark `queued` → loop **one lead at a time** with a pause between leads (Gemini free-tier rate limit) → each lead runs in the research sub-workflow; a failing lead is caught on the error output, logged as `error`, and the loop continues.",
+        "height": 540,
+        "width": 2496,
+        "color": 7
+      }
+    },
+    {
+      "id": "0c69e3de-4951-4b00-a893-e368d4253b33",
+      "name": "New lead form",
+      "webhookId": "26a7291d-32ea-4688-9b01-1698cf4294e3",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        -240
+      ],
+      "parameters": {
+        "formTitle": "Request a free automation audit",
+        "formDescription": "Demo form (portfolio build). Tell us who you are and we will research your site.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Name",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Work email",
+              "fieldType": "email",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Company",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Website",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "What takes up most of your week?",
+              "fieldType": "textarea"
+            }
+          ]
+        },
+        "options": {
+          "respondWithOptions": {
+            "values": {
+              "formSubmittedText": "Thanks! We'll review your site and get back to you."
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "bc1b8ed8-ad53-4f7c-96fe-7ba5d1ba3a58",
+      "name": "Normalise form lead",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        -240
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "36e35413-30ba-42f9-8d99-1b88e2d44a63",
+              "name": "leads",
+              "value": "={{ [{ name: $json.Name, email: $json['Work email'], company: $json.Company, website: $json.Website, notes: $json['What takes up most of your week?'] || '', source: 'form' }] }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "3a509e61-51d8-40ce-8ef6-8659925c6e73",
+      "name": "Batch webhook",
+      "webhookId": "c21e112e-62cb-4485-9943-e09019ecbd17",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "leads/batch",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "092e4aaa-a451-4947-a41e-e4b3c7677b32",
+      "name": "Has leads array?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "01fd856c-6d83-456b-9d2f-cb5059989647",
+              "leftValue": "={{ Array.isArray($json.body.leads) && $json.body.leads.length > 0 }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "424786f1-dea9-4f1b-9a45-5a35ebcd9340",
+      "name": "Respond 202 queued",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        520,
+        -60
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'queued', received: $json.body.leads.length }) }}",
+        "options": {
+          "responseCode": 202
+        }
+      }
+    },
+    {
+      "id": "2842eaf4-b231-4b46-b6d4-a6b64f5b23c0",
+      "name": "Respond 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        520,
+        120
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: 'validation_error', message: 'Body must be { leads: [ { name, email, company, website, notes? } ] }' }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "1a063355-f815-40db-9098-02547835a736",
+      "name": "Normalise batch",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        780,
+        -60
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "65dc1067-80da-4e18-b0b5-a964d76a8381",
+              "name": "leads",
+              "value": "={{ $json.body.leads.map(l => ({ ...l, source: 'webhook' })) }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b3278351-c7e4-4f52-bd91-8cc391974d9f",
+      "name": "Hourly CRM check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "bc0e9777-a085-4af9-89ba-9d5cb88db229",
+      "name": "Read CRM rows marked new",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads CRM"
+        },
+        "options": {},
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "status",
+              "lookupValue": "new"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2f61ddc-aea0-4a9f-8c3a-0b81d099ab11",
+      "name": "Split leads",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        -160
+      ],
+      "parameters": {
+        "fieldToSplitOut": "leads",
+        "options": {}
+      }
+    },
+    {
+      "id": "746fff4b-0cb9-4b6a-ae32-f6639266c327",
+      "name": "Clean lead",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1300,
+        -160
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "80cbd80d-1b47-4c97-89ae-3321d282e0d0",
+              "name": "email",
+              "value": "={{ String($json.email || '').trim().toLowerCase() }}",
+              "type": "string"
+            },
+            {
+              "id": "cead2796-1f80-46ce-a2f9-a332aea12a53",
+              "name": "name",
+              "value": "={{ $json.name || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "1d63561b-c770-42eb-809d-4611c269e303",
+              "name": "company",
+              "value": "={{ $json.company || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "9950f5b5-d445-48b8-a7e3-2a489f5412b3",
+              "name": "website",
+              "value": "={{ String($json.website || '').trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "6545d671-a73d-452e-b529-a484ccfd74af",
+              "name": "notes",
+              "value": "={{ $json.notes || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "8843529f-0385-4468-a962-5892ed40d4e9",
+              "name": "source",
+              "value": "={{ $json.source }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f6efdb7e-efdf-4775-ae1c-b60b6eefec68",
+      "name": "Valid email + website",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        -160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "65cbe113-909a-4968-a6f6-67feb765fe89",
+              "leftValue": "={{ $json.email }}",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              },
+              "rightValue": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+            },
+            {
+              "id": "4264530d-b057-46b2-84e1-e0b0808f6995",
+              "leftValue": "={{ $json.website }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b68ed374-1368-4703-96ef-133766cf8eef",
+      "name": "Remove in-batch duplicates",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        -160
+      ],
+      "parameters": {
+        "operation": "removeDuplicateInputItems",
+        "compare": "selectedFields",
+        "fieldsToCompare": "email",
+        "options": {}
+      }
+    },
+    {
+      "id": "eb581358-e5dc-4982-931d-9ae3e4b85239",
+      "name": "Read CRM",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        2080,
+        -20
+      ],
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads CRM"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "db76a401-f657-4fc3-8873-955b24f84b7d",
+      "name": "Only finished leads",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "alwaysOutputData": true,
+      "position": [
+        2340,
+        40
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "56cf8201-0ce0-4638-b412-4a901278506e",
+              "leftValue": "={{ ['draft_ready','not_a_fit','blocked_by_robots','fetch_failed'].includes($json.status) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "69547c59-31f8-41cd-b03f-6c83780b6dcf",
+      "name": "Skip leads already in CRM",
+      "type": "n8n-nodes-base.compareDatasets",
+      "typeVersion": 2.3,
+      "position": [
+        2340,
+        -160
+      ],
+      "parameters": {
+        "mergeByFields": {
+          "values": [
+            {
+              "field1": "email",
+              "field2": "email"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2e2e5dda-b9e1-48d4-af08-0586525012bf",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2600,
+        -160
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0eb369e1-ef44-4ca5-9031-8ffbadd0abab",
+              "name": "spreadsheet_id",
+              "value": "YOUR_GOOGLE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "0ffe149d-742a-4ac9-86b7-6129002bbb44",
+              "name": "min_fit_score",
+              "value": "={{ 60 }}",
+              "type": "number"
+            },
+            {
+              "id": "d1475a72-ca5a-483b-b9a0-2ef5560ba3f3",
+              "name": "sender_name",
+              "value": "Northstar Automation (demo)",
+              "type": "string"
+            },
+            {
+              "id": "9939c04c-2417-4771-a281-07de154104c1",
+              "name": "sender_offer",
+              "value": "done-for-you AI automations and AI agents for small businesses (n8n workflows that remove repetitive admin work)",
+              "type": "string"
+            },
+            {
+              "id": "d31d651b-7120-4429-b957-3567d527c432",
+              "name": "pause_seconds_between_leads",
+              "value": "={{ 4 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true
+      }
+    },
+    {
+      "id": "6222ed9e-4be2-4536-9509-02dadcef76f3",
+      "name": "CRM · queued",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        2860,
+        -160
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads CRM"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "email": "={{ $json.email }}",
+            "name": "={{ $json.name }}",
+            "company": "={{ $json.company }}",
+            "website": "={{ $json.website }}",
+            "source": "={{ $json.source }}",
+            "status": "queued",
+            "created_at": "={{ $now.toISO() }}",
+            "updated_at": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": [
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "website",
+              "displayName": "website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "5c37bfea-8517-42f2-b49d-ebbfcaac9b61",
+      "name": "One lead at a time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        3120,
+        -160
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "e09dfd7a-8753-40fa-9f8c-68a8aa16da9d",
+      "name": "Research, score & draft",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueErrorOutput",
+      "position": [
+        3432,
+        -60
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SET_ID_OF: Lead Research · Research, score & draft one lead"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "email": "={{ $('Config').item.json.email }}",
+            "name": "={{ $('Config').item.json.name }}",
+            "company": "={{ $('Config').item.json.company }}",
+            "website": "={{ $('Config').item.json.website }}",
+            "source": "={{ $('Config').item.json.source }}",
+            "notes": "={{ $('Config').item.json.notes }}",
+            "spreadsheet_id": "={{ $('Config').item.json.spreadsheet_id }}",
+            "min_fit_score": "={{ $('Config').item.json.min_fit_score }}",
+            "sender_name": "={{ $('Config').item.json.sender_name }}",
+            "sender_offer": "={{ $('Config').item.json.sender_offer }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "website",
+              "displayName": "website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "spreadsheet_id",
+              "displayName": "spreadsheet_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "min_fit_score",
+              "displayName": "min_fit_score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "sender_name",
+              "displayName": "sender_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "sender_offer",
+              "displayName": "sender_offer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "1c323baa-8e8a-4c53-84f0-9f11253a37b9",
+      "name": "Pause (rate limit)",
+      "webhookId": "fc86116c-8f51-4038-a58e-66015f70fa77",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        3744,
+        -120
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": "={{ $('Config').first().json.pause_seconds_between_leads }}",
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "039aec71-22bb-4199-9ff1-db326f04f6c0",
+      "name": "CRM · error",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        3744,
+        80
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads CRM"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "email": "={{ $('One lead at a time').item.json.email }}",
+            "status": "error",
+            "error": "={{ ($json.error?.message || $json.error || 'unknown').toString().slice(0,300) }}",
+            "updated_at": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": [
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error",
+              "displayName": "error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7099783b-142e-4556-8cdc-32a47387584d",
+      "name": "Batch summary",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        3432,
+        -320
+      ],
+      "parameters": {
+        "aggregate": "aggregateIndividualFields",
+        "fieldsToAggregate": {
+          "fieldToAggregate": [
+            {
+              "fieldToAggregate": "email"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1949e3e6-a0a9-414a-83c3-8bd60c2515c4",
+      "name": "Map sheet row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "91cb805d-6995-44d6-a233-73a47aaec3fb",
+              "name": "email",
+              "value": "={{ $json.email }}",
+              "type": "string"
+            },
+            {
+              "id": "597d11b1-ae78-4ba0-936f-d83a058a8a61",
+              "name": "name",
+              "value": "={{ $json.name }}",
+              "type": "string"
+            },
+            {
+              "id": "15d69d83-e54c-4f84-8127-f192eb1f4cd0",
+              "name": "company",
+              "value": "={{ $json.company }}",
+              "type": "string"
+            },
+            {
+              "id": "144f7728-722c-4315-8874-0d463790ec47",
+              "name": "website",
+              "value": "={{ $json.website }}",
+              "type": "string"
+            },
+            {
+              "id": "bc9bf82a-b300-4b27-ad5d-6cbe6c5079ba",
+              "name": "notes",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "a7209a7b-d9e2-4db1-a258-283f8dbcc1ff",
+              "name": "source",
+              "value": "sheet",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "New lead form": {
+      "main": [
+        [
+          {
+            "node": "Normalise form lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise form lead": {
+      "main": [
+        [
+          {
+            "node": "Split leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Batch webhook": {
+      "main": [
+        [
+          {
+            "node": "Has leads array?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has leads array?": {
+      "main": [
+        [
+          {
+            "node": "Respond 202 queued",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 202 queued": {
+      "main": [
+        [
+          {
+            "node": "Normalise batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise batch": {
+      "main": [
+        [
+          {
+            "node": "Split leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split leads": {
+      "main": [
+        [
+          {
+            "node": "Clean lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean lead": {
+      "main": [
+        [
+          {
+            "node": "Valid email + website",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid email + website": {
+      "main": [
+        [
+          {
+            "node": "Remove in-batch duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove in-batch duplicates": {
+      "main": [
+        [
+          {
+            "node": "Skip leads already in CRM",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read CRM": {
+      "main": [
+        [
+          {
+            "node": "Only finished leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only finished leads": {
+      "main": [
+        [
+          {
+            "node": "Skip leads already in CRM",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Skip leads already in CRM": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hourly CRM check": {
+      "main": [
+        [
+          {
+            "node": "Read CRM rows marked new",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read CRM rows marked new": {
+      "main": [
+        [
+          {
+            "node": "Map sheet row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map sheet row": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "CRM · queued",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM · queued": {
+      "main": [
+        [
+          {
+            "node": "One lead at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One lead at a time": {
+      "main": [
+        [
+          {
+            "node": "Batch summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Research, score & draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Research, score & draft": {
+      "main": [
+        [
+          {
+            "node": "Pause (rate limit)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "CRM · error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pause (rate limit)": {
+      "main": [
+        [
+          {
+            "node": "One lead at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM · error": {
+      "main": [
+        [
+          {
+            "node": "One lead at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "portfolio": "Portfolio build (demo data) - credentials stripped"
+  }
+}

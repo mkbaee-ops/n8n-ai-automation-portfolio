@@ -1,0 +1,81 @@
+{
+  "name": "Support Desk · Tool: Look up order status",
+  "nodes": [
+    {
+      "id": "82a2966c-0510-4309-8a1d-47acc1f24c5d",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -78,
+        -320
+      ],
+      "parameters": {
+        "content": "## Tool: Look up order status\n**Inputs:** `order_id`, `customer_email`\n**Output:** `{ found, order_id, status, carrier, tracking, eta, items, note }`\n\nCalled by the support agent as a tool. `customer_email` is plumbed from the ticket, **not** chosen by the AI, so the agent can never read another customer's order.\n\nDemo data lives inline; in production replace `Query order system` with an HTTP Request to Shopify / your OMS.",
+        "height": 300,
+        "width": 1300,
+        "color": 5
+      }
+    },
+    {
+      "id": "cee3bdaf-bfcb-4aeb-96a4-9387416b09a2",
+      "name": "When the agent asks for an order",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "order_id",
+              "type": "string"
+            },
+            {
+              "name": "customer_email",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "40b4fdf1-3ef0-44a7-85aa-a785e6cc1202",
+      "name": "Query order system",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: stand-in for an order-management API (inline fictional dataset). Replace with an HTTP Request node in production.\nconst orders = {\n  'BW-10421': { email: 'dana.whitfield@example.com', status: 'shipped', carrier: 'UPS', tracking: '1Z999AA10123456784', eta: '2026-12-16', items: ['Morning Ridge (whole bean) x2'] },\n  'BW-10388': { email: 'sam.okafor@example.com', status: 'delivered', carrier: 'USPS', tracking: '9400 1000 0000 0000 0000 00', eta: '2026-12-09', items: ['Night Owl Espresso (espresso grind) x1'] },\n  'BW-10455': { email: 'priya.raman@example.com', status: 'roasting', carrier: null, tracking: null, eta: '2026-12-19', items: ['Cold Brew Kit x1'] },\n};\nconst id = String($json.order_id || '').toUpperCase().trim();\nconst o = orders[id];\nif (!o) return { json: { found: false, order_id: id, note: 'No order with that number.' } };\nif (o.email.toLowerCase() !== String($json.customer_email || '').toLowerCase())\n  return { json: { found: false, order_id: id, note: 'Order exists but belongs to a different email address. Do not share details; ask the customer to write from the email used to order.' } };\nconst { email, ...pub } = o;\nreturn { json: { found: true, order_id: id, ...pub } };",
+        "mode": "runOnceForEachItem"
+      }
+    }
+  ],
+  "connections": {
+    "When the agent asks for an order": {
+      "main": [
+        [
+          {
+            "node": "Query order system",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "portfolio": "Portfolio build (demo data) - credentials stripped"
+  }
+}

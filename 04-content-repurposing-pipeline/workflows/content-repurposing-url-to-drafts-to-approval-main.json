@@ -1,0 +1,1492 @@
+{
+  "name": "Content Repurposing · URL to drafts to approval [MAIN]",
+  "nodes": [
+    {
+      "id": "e0b01952-a366-44b1-935c-1e6f8a7dc990",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -78,
+        -800
+      ],
+      "parameters": {
+        "content": "## Content repurposing pipeline · Intake  (Portfolio build, demo data)\nForm or `POST /webhook/content/repurpose {url, audience, tone, publish_on}`.\nThe URL is routed to the right extractor sub-workflow (YouTube transcript or article text); both return the **same shape**, so everything after the merge is source-agnostic.\nIf less than 300 characters of usable text come back, the run stops and the requester is told why (no AI tokens wasted).",
+        "height": 400,
+        "width": 1924,
+        "color": 7
+      }
+    },
+    {
+      "id": "3fa1ded8-bf0b-41b7-8600-c281992b2491",
+      "name": "Note 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1924,
+        -800
+      ],
+      "parameters": {
+        "content": "## Three independent writers\nEach channel has its **own prompt and its own JSON schema** (LinkedIn post, X thread with ≤280-char tweets, newsletter section). They run on the same source text and are joined by position. Parsers auto-fix malformed JSON with a second model.",
+        "height": 400,
+        "width": 1144,
+        "color": 4
+      }
+    },
+    {
+      "id": "b7e011a1-0949-41b4-be5a-84d1f3fb94e6",
+      "name": "Note 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3120,
+        -800
+      ],
+      "parameters": {
+        "content": "## Human approval → scheduled queue (no posting)\nReviewer email with every draft + a form: tick which channels to approve, edit any text in place, pick the publish date/time. 2-day timeout → logged as expired.\nApproved items are appended to **Content Queue** as `scheduled`. A separate schedule workflow \"publishes\" due items to a log only.",
+        "height": 400,
+        "width": 1976,
+        "color": 6
+      }
+    },
+    {
+      "id": "94a66ebf-684c-44e5-aa09-a9d4e300b700",
+      "name": "Repurpose form",
+      "webhookId": "a359641a-f51f-430d-8ada-ab38de16436d",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        -200
+      ],
+      "parameters": {
+        "formTitle": "Repurpose a video or article",
+        "formDescription": "Demo (portfolio build). Paste a YouTube or blog URL; drafts come back for approval, nothing is posted.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Source URL",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Audience",
+              "placeholder": "e.g. small-business owners"
+            },
+            {
+              "fieldLabel": "Tone",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Practical and friendly"
+                  },
+                  {
+                    "option": "Bold and opinionated"
+                  },
+                  {
+                    "option": "Calm and expert"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Publish on",
+              "fieldType": "date"
+            }
+          ]
+        },
+        "options": {
+          "respondWithOptions": {
+            "values": {
+              "formSubmittedText": "Got it - drafts will arrive in the reviewer inbox in a minute or two."
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "17030835-cb2e-4735-bdcd-2aa8880646b1",
+      "name": "From form",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        -200
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "29ab23d9-8f30-4e49-9691-9f53a679f43f",
+              "name": "url",
+              "value": "={{ $json['Source URL'] }}",
+              "type": "string"
+            },
+            {
+              "id": "6733fe33-d9d2-4650-9d5a-e9a1769c60fa",
+              "name": "audience",
+              "value": "={{ $json.Audience || 'small-business owners' }}",
+              "type": "string"
+            },
+            {
+              "id": "9c99e87d-9abb-44eb-8d6b-abf80bc8d29e",
+              "name": "tone",
+              "value": "={{ $json.Tone || 'Practical and friendly' }}",
+              "type": "string"
+            },
+            {
+              "id": "4732bb5c-3d96-4e32-be40-00cb12a49db1",
+              "name": "publish_on",
+              "value": "={{ $json['Publish on'] || $now.plus(1,'day').toISODate() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d94f4da9-ac23-4caf-875d-0bc32e852a97",
+      "name": "Repurpose webhook",
+      "webhookId": "9f9436f6-4d41-4763-9ff3-24c81377be61",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "content/repurpose",
+        "responseMode": "onReceived",
+        "options": {
+          "responseCode": {
+            "values": {
+              "responseCode": "customCode",
+              "customCode": 202
+            }
+          },
+          "responseData": "{\"status\":\"accepted\"}"
+        }
+      }
+    },
+    {
+      "id": "6056bd81-bb9c-4ea6-8287-a972f3fb895c",
+      "name": "From webhook",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "45316851-4d36-4ee7-9730-dbfd4cbc014e",
+              "name": "url",
+              "value": "={{ $json.body.url }}",
+              "type": "string"
+            },
+            {
+              "id": "97bbb1e4-40d7-483f-acee-eb28285a90c0",
+              "name": "audience",
+              "value": "={{ $json.body.audience || 'small-business owners' }}",
+              "type": "string"
+            },
+            {
+              "id": "1e8b1ea9-afe0-4a76-a781-9c8bda9814cb",
+              "name": "tone",
+              "value": "={{ $json.body.tone || 'Practical and friendly' }}",
+              "type": "string"
+            },
+            {
+              "id": "940b5f81-3f8b-4ffc-a981-0ef7d543cf6b",
+              "name": "publish_on",
+              "value": "={{ $json.body.publish_on || $now.plus(1,'day').toISODate() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7e75057d-115e-4726-bbb2-6872042a38e4",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        520,
+        -100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "60925285-02ae-47d9-b8a1-cc9b3d0e1b00",
+              "name": "batch_id",
+              "value": "=CNT-{{ $now.toFormat('yyMMdd-HHmmss') }}",
+              "type": "string"
+            },
+            {
+              "id": "f4b4d5e6-14ea-4712-ad2a-c2a3672f69ea",
+              "name": "spreadsheet_id",
+              "value": "YOUR_GOOGLE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "d991e69c-6a1a-41af-9bc1-e4ca5d9dd261",
+              "name": "reviewer_inbox",
+              "value": "reviewer@your-company.example",
+              "type": "string"
+            },
+            {
+              "id": "860fb621-48ae-4a78-9d99-3d6555bfd50a",
+              "name": "brand",
+              "value": "Northstar Automation (demo)",
+              "type": "string"
+            },
+            {
+              "id": "d030ba20-26b4-4324-a04e-21b38792f39c",
+              "name": "min_source_chars",
+              "value": "={{ 300 }}",
+              "type": "number"
+            },
+            {
+              "id": "4b3ad629-b548-465b-8d10-708de5154c84",
+              "name": "review_timeout_days",
+              "value": "={{ 2 }}",
+              "type": "number"
+            },
+            {
+              "id": "9cd9f080-226a-4147-a745-24463a5be8d0",
+              "name": "is_youtube",
+              "value": "={{ /(youtube\\.com|youtu\\.be)\\//.test($json.url) }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true
+      }
+    },
+    {
+      "id": "847e3719-056c-45c4-9452-40cc6e9d96f3",
+      "name": "YouTube link?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "af3011e0-fad8-4f45-b0ee-e6d9bc4e26a9",
+              "leftValue": "={{ $json.is_youtube }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "8772779d-7bee-466e-9e90-542f40d36b36",
+      "name": "Get YouTube transcript",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1040,
+        -200
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SET_ID_OF: Content · Get YouTube transcript"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "video_url": "={{ $json.url }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "video_url",
+              "displayName": "video_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "ac1d9e83-eab3-4089-a494-41c01859d8c9",
+      "name": "Get article text",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1040,
+        0
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SET_ID_OF: Content · Get article text"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "article_url": "={{ $json.url }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "article_url",
+              "displayName": "article_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "a9a580f5-a2f1-44f8-9e26-1c2358a3a8e8",
+      "name": "Source ready",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1300,
+        -100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "754dc226-ec49-42fb-806b-630d5f913c7c",
+              "name": "ok",
+              "value": "={{ $json.ok && ($json.text || '').length >= $('Config').first().json.min_source_chars }}",
+              "type": "boolean"
+            },
+            {
+              "id": "eb50cf54-4d47-478f-884e-bc95336d7eac",
+              "name": "source_type",
+              "value": "={{ $json.source_type }}",
+              "type": "string"
+            },
+            {
+              "id": "85277512-05a9-4cff-8f2c-ef8ab5f12487",
+              "name": "source_quality",
+              "value": "={{ $json.source_quality }}",
+              "type": "string"
+            },
+            {
+              "id": "3f846eda-4afe-4750-9ee1-b4b2abb79135",
+              "name": "title",
+              "value": "={{ $json.title }}",
+              "type": "string"
+            },
+            {
+              "id": "4461f9e0-b76a-405b-be42-d4f2f37abb1c",
+              "name": "author",
+              "value": "={{ $json.author }}",
+              "type": "string"
+            },
+            {
+              "id": "00926319-221d-4f62-85fe-13e47150fc3a",
+              "name": "text",
+              "value": "={{ ($json.text || '').slice(0, 20000) }}",
+              "type": "string"
+            },
+            {
+              "id": "c424aa1f-95b3-41bc-9da4-437061c67efe",
+              "name": "chars",
+              "value": "={{ ($json.text || '').length }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "10ce7a5f-9753-403a-9f7f-861b8f75c4f8",
+      "name": "Enough text?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1e709153-2ece-4637-b4c9-80bb361b2768",
+              "leftValue": "={{ $json.ok }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "02fdbef4-847d-4811-afe0-6c75e54eb30f",
+      "name": "Tell requester: source unusable",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "position": [
+        1820,
+        120
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Config').first().json.reviewer_inbox }}",
+        "subject": "=[Content AI] Could not use {{ $('Config').first().json.url }}",
+        "emailType": "html",
+        "message": "=<p>Only {{ $json.chars }} characters of usable text came back ({{ $json.source_quality }}). Nothing was generated. Try another URL or paste the text into the webhook.</p>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "webhookId": "09ece354-2610-4a16-94e2-67a34ebb7db9"
+    },
+    {
+      "id": "db577e4e-96fa-4d61-b315-342fe3d374fe",
+      "name": "Write LinkedIn post",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "position": [
+        2080,
+        -320
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=SOURCE ({{ $('Source ready').first().json.source_type }}, {{ $('Source ready').first().json.source_quality }}): {{ $('Source ready').first().json.title }} by {{ $('Source ready').first().json.author || 'unknown' }}\nURL: {{ $('Config').first().json.url }}\nAudience: {{ $('Config').first().json.audience }}\nTone: {{ $('Config').first().json.tone }}\n\n--- SOURCE TEXT ---\n{{ $('Source ready').first().json.text }}\n--- END ---",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "=You are a LinkedIn ghostwriter for {{ $('Config').first().json.brand }}. Use only ideas that are in the source; do not invent statistics, quotes or client names. Write for {{ $('Config').first().json.audience }} in a {{ $('Config').first().json.tone }} tone. Plain text, no markdown headings.\nStructure: a 1-2 line hook that stops the scroll, 3-6 short paragraphs (one idea each), a soft call to action, 3-5 relevant hashtags. 150-250 words total."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "8aa423bc-b23f-4156-8639-aa08b3e1cf38",
+      "name": "Write X thread",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "position": [
+        2080,
+        -100
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=SOURCE ({{ $('Source ready').first().json.source_type }}, {{ $('Source ready').first().json.source_quality }}): {{ $('Source ready').first().json.title }} by {{ $('Source ready').first().json.author || 'unknown' }}\nURL: {{ $('Config').first().json.url }}\nAudience: {{ $('Config').first().json.audience }}\nTone: {{ $('Config').first().json.tone }}\n\n--- SOURCE TEXT ---\n{{ $('Source ready').first().json.text }}\n--- END ---",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "=You turn long-form content into X (Twitter) threads for {{ $('Config').first().json.brand }}. Use only ideas that are in the source; do not invent statistics, quotes or client names. Write for {{ $('Config').first().json.audience }} in a {{ $('Config').first().json.tone }} tone. Plain text, no markdown headings.\n5-8 tweets. Tweet 1 is the hook and must make sense alone. Every tweet MUST be 270 characters or fewer (count carefully). Number them like 1/ 2/ ... The last tweet links back with the placeholder {LINK}."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9efeb26c-b588-4879-9961-94adae2b973b",
+      "name": "Write newsletter section",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "position": [
+        2080,
+        120
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=SOURCE ({{ $('Source ready').first().json.source_type }}, {{ $('Source ready').first().json.source_quality }}): {{ $('Source ready').first().json.title }} by {{ $('Source ready').first().json.author || 'unknown' }}\nURL: {{ $('Config').first().json.url }}\nAudience: {{ $('Config').first().json.audience }}\nTone: {{ $('Config').first().json.tone }}\n\n--- SOURCE TEXT ---\n{{ $('Source ready').first().json.text }}\n--- END ---",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "=You write one section of a weekly email newsletter for {{ $('Config').first().json.brand }}. Use only ideas that are in the source; do not invent statistics, quotes or client names. Write for {{ $('Config').first().json.audience }} in a {{ $('Config').first().json.tone }} tone. Plain text, no markdown headings.\nGive a headline (max 10 words), a 2-3 sentence intro, 3-5 bullet takeaways (one sentence each), one practical 'try this' tip, and a one-line call to read/watch the original."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "717f4583-2c3a-4456-87e1-f976d9c8ca95",
+      "name": "Gemini · writer",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1976,
+        360
+      ],
+      "parameters": {
+        "modelName": "models/gemini-flash-lite-latest",
+        "options": {
+          "temperature": 0.7,
+          "maxOutputTokens": 4096
+        }
+      }
+    },
+    {
+      "id": "4640e806-e0c4-46c4-93eb-9d495335abfe",
+      "name": "Gemini · JSON fixer",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        2496,
+        580
+      ],
+      "parameters": {
+        "modelName": "models/gemini-flash-lite-latest",
+        "options": {
+          "temperature": 0,
+          "maxOutputTokens": 4096
+        }
+      }
+    },
+    {
+      "id": "2d387221-3b97-495d-8e1d-cbccb4810149",
+      "name": "LinkedIn schema",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        2236,
+        360
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"hook\",\n    \"body\",\n    \"cta\",\n    \"hashtags\"\n  ],\n  \"properties\": {\n    \"hook\": {\n      \"type\": \"string\"\n    },\n    \"body\": {\n      \"type\": \"string\"\n    },\n    \"cta\": {\n      \"type\": \"string\"\n    },\n    \"hashtags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      },\n      \"maxItems\": 5\n    }\n  }\n}",
+        "autoFix": true
+      }
+    },
+    {
+      "id": "85a70eaa-b960-4434-a901-a3b4f963b541",
+      "name": "X thread schema",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        2496,
+        360
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"tweets\"\n  ],\n  \"properties\": {\n    \"tweets\": {\n      \"type\": \"array\",\n      \"minItems\": 3,\n      \"maxItems\": 8,\n      \"items\": {\n        \"type\": \"string\",\n        \"maxLength\": 280\n      }\n    }\n  }\n}",
+        "autoFix": true
+      }
+    },
+    {
+      "id": "b1548908-2691-4bff-9d04-efde226cdec5",
+      "name": "Newsletter schema",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        2756,
+        360
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"headline\",\n    \"intro\",\n    \"bullets\",\n    \"try_this\",\n    \"cta\"\n  ],\n  \"properties\": {\n    \"headline\": {\n      \"type\": \"string\"\n    },\n    \"intro\": {\n      \"type\": \"string\"\n    },\n    \"bullets\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      },\n      \"minItems\": 3,\n      \"maxItems\": 5\n    },\n    \"try_this\": {\n      \"type\": \"string\"\n    },\n    \"cta\": {\n      \"type\": \"string\"\n    }\n  }\n}",
+        "autoFix": true
+      }
+    },
+    {
+      "id": "0dffa083-7d84-4598-9c8d-ca97cc6cefa2",
+      "name": "Join the three drafts",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2600,
+        -100
+      ],
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "numberInputs": 3,
+        "options": {}
+      }
+    },
+    {
+      "id": "dda89d06-d96f-41d0-9698-e43c394e0cfd",
+      "name": "Assemble drafts",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2912,
+        -100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8fb8eb3c-744e-4184-ae7f-5057954a5917",
+              "name": "linkedin",
+              "value": "={{ $('Write LinkedIn post').first().json.output.hook }}\n\n{{ $('Write LinkedIn post').first().json.output.body }}\n\n{{ $('Write LinkedIn post').first().json.output.cta }}\n\n{{ $('Write LinkedIn post').first().json.output.hashtags.map(h => h.startsWith('#') ? h : '#' + h).join(' ') }}",
+              "type": "string"
+            },
+            {
+              "id": "b55e2daa-a51c-4971-83d9-4d52bc506f4b",
+              "name": "x_thread",
+              "value": "={{ $('Write X thread').first().json.output.tweets.join('\\n\\n') }}",
+              "type": "string"
+            },
+            {
+              "id": "818aa153-d594-4883-8fb9-1a0a08e73103",
+              "name": "x_too_long",
+              "value": "={{ $('Write X thread').first().json.output.tweets.filter(t => t.length > 280).length }}",
+              "type": "number"
+            },
+            {
+              "id": "feb1fbe6-8a2b-40f7-86f8-c487efa5051b",
+              "name": "newsletter",
+              "value": "={{ $('Write newsletter section').first().json.output.headline }}\n\n{{ $('Write newsletter section').first().json.output.intro }}\n\n{{ $('Write newsletter section').first().json.output.bullets.map(b => '- ' + b).join('\\n') }}\n\nTry this: {{ $('Write newsletter section').first().json.output.try_this }}\n\n{{ $('Write newsletter section').first().json.output.cta }}",
+              "type": "string"
+            },
+            {
+              "id": "abc568ab-1aaf-4c2b-9c70-cb7d5e2c95f7",
+              "name": "review_url",
+              "value": "={{ $execution.resumeFormUrl }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f68e9f1d-5b60-4802-8c21-adc606500a52",
+      "name": "Email drafts to reviewer",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "position": [
+        3198,
+        -100
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Config').first().json.reviewer_inbox }}",
+        "subject": "=[Content AI] 3 drafts ready: {{ $('Source ready').first().json.title }}",
+        "emailType": "html",
+        "message": "=<p>Source: <a href=\"{{ $('Config').first().json.url }}\">{{ $('Source ready').first().json.title }}</a> ({{ $('Source ready').first().json.source_quality }}, {{ $('Source ready').first().json.chars }} chars)</p><h3>LinkedIn</h3><pre style=\"white-space:pre-wrap\">{{ $json.linkedin }}</pre><h3>X thread</h3><pre style=\"white-space:pre-wrap\">{{ $json.x_thread }}</pre>{{ $json.x_too_long ? '<p style=\"color:red\">' + $json.x_too_long + ' tweet(s) over 280 chars - edit before approving.</p>' : '' }}<h3>Newsletter</h3><pre style=\"white-space:pre-wrap\">{{ $json.newsletter }}</pre><p><a href=\"{{ $json.review_url }}\">Approve / edit / schedule</a></p>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "webhookId": "406ed384-1fb6-4c4f-a146-deed2b6453d4"
+    },
+    {
+      "id": "e00974b2-d852-4739-a623-ec09625c9a55",
+      "name": "Wait for approval",
+      "webhookId": "5fba324b-564b-4d07-9cf6-01f6da2c4144",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        3484,
+        -100
+      ],
+      "parameters": {
+        "resume": "form",
+        "formTitle": "=Approve drafts: {{ $('Source ready').first().json.title }}",
+        "formDescription": "Tick the channels to schedule. Every text box is editable and pre-filled with the AI draft. Nothing is posted - approved items go to the content queue.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Approve channels",
+              "fieldType": "checkbox",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "LinkedIn"
+                  },
+                  {
+                    "option": "X thread"
+                  },
+                  {
+                    "option": "Newsletter"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "LinkedIn post",
+              "fieldType": "textarea",
+              "defaultValue": "={{ $('Assemble drafts').first().json.linkedin }}"
+            },
+            {
+              "fieldLabel": "X thread",
+              "fieldType": "textarea",
+              "defaultValue": "={{ $('Assemble drafts').first().json.x_thread }}"
+            },
+            {
+              "fieldLabel": "Newsletter section",
+              "fieldType": "textarea",
+              "defaultValue": "={{ $('Assemble drafts').first().json.newsletter }}"
+            },
+            {
+              "fieldLabel": "Publish at (YYYY-MM-DD HH:mm)",
+              "fieldType": "text",
+              "defaultValue": "={{ $('Config').first().json.publish_on }} 09:00"
+            },
+            {
+              "fieldLabel": "Review note",
+              "fieldType": "text"
+            }
+          ]
+        },
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": "={{ $('Config').first().json.review_timeout_days }}",
+        "resumeUnit": "days",
+        "options": {}
+      }
+    },
+    {
+      "id": "f75edb96-4cf2-43ff-95e3-fb8b5d871163",
+      "name": "Anything approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3770,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7c7bc3d4-ed64-4085-b4e0-f67e535e57dd",
+              "leftValue": "={{ ($json['Approve channels'] || []).length }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "f7081e32-69c0-406e-8ceb-de84218e9665",
+      "name": "Build queue items",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        4056,
+        -200
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1c146740-03ce-48e4-a09e-11bf4898cc91",
+              "name": "items",
+              "value": "={{ (() => { const a = $json['Approve channels'] || []; const when = DateTime.fromFormat(($json['Publish at (YYYY-MM-DD HH:mm)'] || '').trim(), 'yyyy-MM-dd HH:mm'); const at = (when.isValid ? when : $now.plus(1, 'day')).toISO(); const base = { batch_id: $('Config').first().json.batch_id, source_url: $('Config').first().json.url, source_title: $('Source ready').first().json.title, scheduled_for: at, status: 'scheduled', review_note: $json['Review note'] || '', created_at: $now.toISO() }; return [ a.includes('LinkedIn') ? { ...base, channel: 'linkedin', content: $json['LinkedIn post'] } : null, a.includes('X thread') ? { ...base, channel: 'x_thread', content: $json['X thread'] } : null, a.includes('Newsletter') ? { ...base, channel: 'newsletter', content: $json['Newsletter section'] } : null ].filter(Boolean).map(i => ({ ...i, item_id: i.batch_id + '-' + i.channel })); })() }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4e4e00bb-b51f-4e96-8490-74be15c9e62d",
+      "name": "One row per channel",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        4316,
+        -200
+      ],
+      "parameters": {
+        "fieldToSplitOut": "items",
+        "options": {}
+      }
+    },
+    {
+      "id": "cf0e17d1-2e8b-4179-b5d5-3bca76546f78",
+      "name": "Add to content queue",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        4576,
+        -200
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Content Queue"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "item_id": "={{ $json.item_id }}",
+            "batch_id": "={{ $json.batch_id }}",
+            "source_url": "={{ $json.source_url }}",
+            "source_title": "={{ $json.source_title }}",
+            "channel": "={{ $json.channel }}",
+            "content": "={{ $json.content }}",
+            "scheduled_for": "={{ $json.scheduled_for }}",
+            "status": "={{ $json.status }}",
+            "review_note": "={{ $json.review_note }}",
+            "created_at": "={{ $json.created_at }}"
+          },
+          "matchingColumns": [
+            "item_id"
+          ],
+          "schema": [
+            {
+              "id": "item_id",
+              "displayName": "item_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "batch_id",
+              "displayName": "batch_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_url",
+              "displayName": "source_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_title",
+              "displayName": "source_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "channel",
+              "displayName": "channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "content",
+              "displayName": "content",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "scheduled_for",
+              "displayName": "scheduled_for",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "review_note",
+              "displayName": "review_note",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f2881e1b-c0a7-4f75-b7d9-623ff7ea737d",
+      "name": "Log rejected / expired",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        4056,
+        40
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Content Queue"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "item_id": "={{ $('Config').first().json.batch_id }}-none",
+            "batch_id": "={{ $('Config').first().json.batch_id }}",
+            "source_url": "={{ $('Config').first().json.url }}",
+            "source_title": "={{ $('Source ready').first().json.title }}",
+            "channel": "-",
+            "content": "",
+            "status": "={{ $json['Approve channels'] ? 'rejected' : 'expired_no_review' }}",
+            "review_note": "={{ $json['Review note'] || '' }}",
+            "created_at": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "item_id"
+          ],
+          "schema": [
+            {
+              "id": "item_id",
+              "displayName": "item_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "batch_id",
+              "displayName": "batch_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_url",
+              "displayName": "source_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_title",
+              "displayName": "source_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "channel",
+              "displayName": "channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "content",
+              "displayName": "content",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "review_note",
+              "displayName": "review_note",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Repurpose form": {
+      "main": [
+        [
+          {
+            "node": "From form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "From form": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Repurpose webhook": {
+      "main": [
+        [
+          {
+            "node": "From webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "From webhook": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "YouTube link?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YouTube link?": {
+      "main": [
+        [
+          {
+            "node": "Get YouTube transcript",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get article text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get YouTube transcript": {
+      "main": [
+        [
+          {
+            "node": "Source ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get article text": {
+      "main": [
+        [
+          {
+            "node": "Source ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Source ready": {
+      "main": [
+        [
+          {
+            "node": "Enough text?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enough text?": {
+      "main": [
+        [
+          {
+            "node": "Write LinkedIn post",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Write X thread",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Write newsletter section",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tell requester: source unusable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write LinkedIn post": {
+      "main": [
+        [
+          {
+            "node": "Join the three drafts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write X thread": {
+      "main": [
+        [
+          {
+            "node": "Join the three drafts",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Write newsletter section": {
+      "main": [
+        [
+          {
+            "node": "Join the three drafts",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Join the three drafts": {
+      "main": [
+        [
+          {
+            "node": "Assemble drafts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assemble drafts": {
+      "main": [
+        [
+          {
+            "node": "Email drafts to reviewer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email drafts to reviewer": {
+      "main": [
+        [
+          {
+            "node": "Wait for approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for approval": {
+      "main": [
+        [
+          {
+            "node": "Anything approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything approved?": {
+      "main": [
+        [
+          {
+            "node": "Build queue items",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log rejected / expired",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build queue items": {
+      "main": [
+        [
+          {
+            "node": "One row per channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One row per channel": {
+      "main": [
+        [
+          {
+            "node": "Add to content queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini · writer": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Write LinkedIn post",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Write X thread",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Write newsletter section",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LinkedIn schema": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Write LinkedIn post",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "X thread schema": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Write X thread",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Newsletter schema": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Write newsletter section",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini · JSON fixer": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "LinkedIn schema",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "X thread schema",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Newsletter schema",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "portfolio": "Portfolio build (demo data) - credentials stripped"
+  }
+}

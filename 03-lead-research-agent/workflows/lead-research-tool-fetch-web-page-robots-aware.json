@@ -1,0 +1,623 @@
+{
+  "name": "Lead Research · Tool: Fetch web page (robots-aware)",
+  "nodes": [
+    {
+      "id": "a57fb0d8-8255-4628-a585-45296ec13a4e",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -78,
+        -660
+      ],
+      "parameters": {
+        "content": "## Fetch web page (robots-aware)\n**In:** `url`  **Out:** `{ url, ok, robots_allowed, status, title, description, headings, text, error }`\n\n1. Read `/robots.txt` (8 s timeout, 2 tries). Missing robots = allowed.\n2. Respect `Disallow` rules for `*` and our bot UA.\n3. Fetch the page (10 s timeout, 3 tries, 5 s apart, max 3 redirects).\n4. Strip to title / meta description / headings / visible text (≤ 3,000 chars).\n\nUsed twice: by the main flow (homepage) and **as an AI-agent tool** (the agent can open /about, /pricing…).",
+        "height": 400,
+        "width": 1560,
+        "color": 5
+      }
+    },
+    {
+      "id": "153bfb44-b7e8-4343-8e54-a6a4d1b731a3",
+      "name": "When a page is requested",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "url",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "359ca795-bed5-4053-a50f-bb156de86169",
+      "name": "Parse URL",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "88df8547-0a4b-442e-b591-2628f7744d0b",
+              "name": "url",
+              "value": "={{ /^https?:\\/\\//.test($json.url) ? $json.url.trim() : 'https://' + $json.url.trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "e675c798-0acc-4947-8e49-7190c8e7360a",
+              "name": "origin",
+              "value": "={{ ((/^https?:\\/\\//.test($json.url) ? $json.url.trim() : 'https://' + $json.url.trim()).match(/^https?:\\/\\/[^\\/?#]+/) || [''])[0] }}",
+              "type": "string"
+            },
+            {
+              "id": "2d8b734c-d1a7-445c-8c76-e9119eb4c06c",
+              "name": "path",
+              "value": "={{ ((/^https?:\\/\\//.test($json.url) ? $json.url.trim() : 'https://' + $json.url.trim()).replace(/^https?:\\/\\/[^\\/?#]+/, '') || '/') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e37c65e9-3f69-4efe-8202-fe95b82d6bcf",
+      "name": "Read robots.txt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "url": "={{ $json.origin }}/robots.txt",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "N8nPortfolioLeadBot/1.0 (+demo; respects robots.txt)"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 8000,
+          "redirect": {
+            "redirect": {
+              "maxRedirects": 3
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "3057057f-d4f7-46a9-a846-ccf6bfc0ee69",
+      "name": "Check robots rules",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: robots.txt is a line-oriented format with user-agent groups and prefix matching — no native parser node exists.\nconst req = $('Parse URL').first().json;\nconst ok = $json.statusCode === 200 && typeof $json.data === 'string';\nlet allowed = true, matched = null;\nif (ok) {\n  const ua = 'n8nportfolioleadbot';\n  let groups = [], cur = null;\n  for (const raw of $json.data.split(/\\r?\\n/)) {\n    const line = raw.replace(/#.*/, '').trim(); if (!line) continue;\n    const [k, ...rest] = line.split(':'); const key = k.trim().toLowerCase(); const val = rest.join(':').trim();\n    if (key === 'user-agent') { if (!cur || cur.rules.length) { cur = { agents: [], rules: [] }; groups.push(cur); } cur.agents.push(val.toLowerCase()); }\n    else if ((key === 'disallow' || key === 'allow') && cur) cur.rules.push({ type: key, path: val });\n  }\n  const mine = groups.filter(g => g.agents.some(a => a !== '*' && ua.includes(a)));\n  const rules = (mine.length ? mine : groups.filter(g => g.agents.includes('*'))).flatMap(g => g.rules);\n  let best = null;\n  for (const r of rules) if (r.path && req.path.startsWith(r.path) && (!best || r.path.length > best.path.length)) best = r;\n  if (best) { allowed = best.type === 'allow'; matched = best.type + ': ' + best.path; }\n}\nreturn [{ json: { url: req.url, origin: req.origin, path: req.path, robots_found: ok, robots_allowed: allowed, robots_rule: matched } }];"
+      }
+    },
+    {
+      "id": "0c41f9a6-568a-4c99-a0d4-b92d57a33cb9",
+      "name": "Allowed by robots?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1040,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "338fe397-e247-485c-824c-067b3f8e2645",
+              "leftValue": "={{ $json.robots_allowed }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "1098ad6c-55f6-48f7-95c4-bbc53a597a86",
+      "name": "Fetch page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "position": [
+        1300,
+        -100
+      ],
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "N8nPortfolioLeadBot/1.0 (+demo; respects robots.txt)"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000,
+          "redirect": {
+            "redirect": {
+              "maxRedirects": 3
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "7e86e74b-0899-414e-8d8c-aaf19ccbbd26",
+      "name": "HTTP 2xx?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3be57643-fe12-423f-88ff-a5ddce89ff04",
+              "leftValue": "={{ $json.statusCode }}",
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              },
+              "rightValue": 200
+            },
+            {
+              "id": "b23be7e9-1649-44e8-bb7c-412b68a2db5c",
+              "leftValue": "={{ $json.statusCode }}",
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              },
+              "rightValue": 300
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "4ec73769-bf27-4171-9a57-5300014ad2be",
+      "name": "Extract readable content",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        1820,
+        -180
+      ],
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "dataPropertyName": "data",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "title",
+              "cssSelector": "title"
+            },
+            {
+              "key": "description",
+              "cssSelector": "meta[name=description]",
+              "returnValue": "attribute",
+              "attribute": "content"
+            },
+            {
+              "key": "headings",
+              "cssSelector": "h1, h2, h3",
+              "returnArray": true
+            },
+            {
+              "key": "text",
+              "cssSelector": "body",
+              "skipSelectors": "script, style, noscript, svg, nav, footer"
+            }
+          ]
+        },
+        "options": {
+          "trimValues": true,
+          "cleanUpText": true
+        }
+      }
+    },
+    {
+      "id": "ec2728ec-3792-4e1b-a856-78ef41d70b87",
+      "name": "Return page",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2080,
+        -180
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0c650740-4949-40b4-a05a-0b3b906de55f",
+              "name": "url",
+              "value": "={{ $('Check robots rules').first().json.url }}",
+              "type": "string"
+            },
+            {
+              "id": "e47a781f-c007-4c7b-b2dc-ae344f7257ea",
+              "name": "ok",
+              "value": "={{ true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "276d3933-4711-4add-b46d-c1a0683ba08d",
+              "name": "robots_allowed",
+              "value": "={{ true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "aa727282-9e78-4717-9a83-a4cd8639774c",
+              "name": "status",
+              "value": "={{ $('HTTP 2xx?').first().json.statusCode }}",
+              "type": "number"
+            },
+            {
+              "id": "5493e529-e715-4c3b-925f-b27a588ebd70",
+              "name": "title",
+              "value": "={{ $json.title || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "2ae6c23d-60e4-4c20-8a52-ab9c0eeba0fc",
+              "name": "description",
+              "value": "={{ $json.description || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "1490b908-63c6-49bc-a11e-e45fd0935c23",
+              "name": "headings",
+              "value": "={{ ($json.headings || []).slice(0,25).join(' | ') }}",
+              "type": "string"
+            },
+            {
+              "id": "0a4640b8-32bb-4bbd-b82a-908247a3188c",
+              "name": "text",
+              "value": "={{ ($json.text || '').replace(/\\s+/g,' ').slice(0,3000) }}",
+              "type": "string"
+            },
+            {
+              "id": "0bc60969-d479-48d8-91fa-05caea1870ce",
+              "name": "error",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c82f36e1-5187-47b8-89a9-822e4aa46d68",
+      "name": "Return HTTP failure",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1820,
+        40
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "263914ca-9f29-4690-b482-f27bd45800bb",
+              "name": "url",
+              "value": "={{ $('Check robots rules').first().json.url }}",
+              "type": "string"
+            },
+            {
+              "id": "c048a2bf-b6e6-409b-8514-decc06311885",
+              "name": "ok",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "78629c87-ba3b-4b2a-ac76-ffb6c82de026",
+              "name": "robots_allowed",
+              "value": "={{ true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "714c80e8-7b57-4900-b0d4-c08b9abd7ba4",
+              "name": "status",
+              "value": "={{ $json.statusCode || 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "5519e7e8-bb96-4c96-8c23-3a6cb64cf4ec",
+              "name": "title",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "49e0f2ff-77fd-43b7-805f-1c769418c291",
+              "name": "description",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "47c443fc-c105-4bd0-886b-b164191ddce1",
+              "name": "headings",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "f80c0fcc-63c5-46e6-8182-bccb041abdd5",
+              "name": "text",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "d307b215-8853-42e2-9d1c-3b55610a831a",
+              "name": "error",
+              "value": "={{ $json.error?.message ? 'request failed: ' + $json.error.message : 'HTTP ' + $json.statusCode }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "14f440fd-98d6-4f84-98a9-960b3cadd867",
+      "name": "Return blocked by robots",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1300,
+        140
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "61bbce8c-dd95-4321-a0d2-dd588a56050d",
+              "name": "url",
+              "value": "={{ $json.url }}",
+              "type": "string"
+            },
+            {
+              "id": "99bc9c70-24c4-46c8-84be-65bfb697a69a",
+              "name": "ok",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "ed10c791-0b83-432f-b96f-145c804406aa",
+              "name": "robots_allowed",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "56074ccf-041d-47b5-b0f9-0fda349c3a74",
+              "name": "status",
+              "value": "={{ 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "a7b7ad7c-e747-482f-ba22-e0f064bc462e",
+              "name": "title",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "5b3a3143-4a65-4045-b7f0-dc62c8256e91",
+              "name": "description",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "d126955f-5e7e-485d-883a-07da4eff2e49",
+              "name": "headings",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "e1c621ec-1722-4375-98e1-0cf9b1226e43",
+              "name": "text",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "0d7b6a8b-cd5a-4011-9c7f-a3ee1ec46b6d",
+              "name": "error",
+              "value": "=blocked by robots.txt ({{ $json.robots_rule }})",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "When a page is requested": {
+      "main": [
+        [
+          {
+            "node": "Parse URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse URL": {
+      "main": [
+        [
+          {
+            "node": "Read robots.txt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read robots.txt": {
+      "main": [
+        [
+          {
+            "node": "Check robots rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check robots rules": {
+      "main": [
+        [
+          {
+            "node": "Allowed by robots?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Allowed by robots?": {
+      "main": [
+        [
+          {
+            "node": "Fetch page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return blocked by robots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch page": {
+      "main": [
+        [
+          {
+            "node": "HTTP 2xx?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return HTTP failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP 2xx?": {
+      "main": [
+        [
+          {
+            "node": "Extract readable content",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return HTTP failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract readable content": {
+      "main": [
+        [
+          {
+            "node": "Return page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "portfolio": "Portfolio build (demo data) - credentials stripped"
+  }
+}

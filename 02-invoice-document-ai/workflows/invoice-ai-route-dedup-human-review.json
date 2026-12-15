@@ -1,0 +1,1846 @@
+{
+  "name": "Invoice AI · Route, dedup & human review",
+  "nodes": [
+    {
+      "id": "ca6cd0b5-35f2-42d4-b8a4-a2ee85137a8e",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        -800
+      ],
+      "parameters": {
+        "content": "## Route, dedup & human review\n**In (typed):** the validated invoice from *Extract & validate*. Stateful: reads/writes the Invoices + Invoice Review Log tabs.\n\n- **clean** → written to the accounting sheet automatically\n- **duplicate** (same vendor + invoice no + total already in Invoices) → blocked, logged, AP notified\n- **review** → AP gets an email; the form is pre-filled with the AI's values and editable; 3-day timeout → `expired_no_decision`. Approved rows are written with the reviewer's corrections.",
+        "height": 400,
+        "width": 1820,
+        "color": 6
+      }
+    },
+    {
+      "id": "7050c9b6-71db-4ad4-9d5c-2055371f23f4",
+      "name": "When a validated invoice arrives",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        1638,
+        -120
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "doc_id",
+              "type": "string"
+            },
+            {
+              "name": "source",
+              "type": "string"
+            },
+            {
+              "name": "file_name",
+              "type": "string"
+            },
+            {
+              "name": "received_at",
+              "type": "string"
+            },
+            {
+              "name": "vendor_name",
+              "type": "string"
+            },
+            {
+              "name": "invoice_number",
+              "type": "string"
+            },
+            {
+              "name": "invoice_date",
+              "type": "string"
+            },
+            {
+              "name": "due_date",
+              "type": "string"
+            },
+            {
+              "name": "currency",
+              "type": "string"
+            },
+            {
+              "name": "subtotal",
+              "type": "number"
+            },
+            {
+              "name": "tax",
+              "type": "number"
+            },
+            {
+              "name": "total",
+              "type": "number"
+            },
+            {
+              "name": "line_items_count",
+              "type": "number"
+            },
+            {
+              "name": "line_items_json",
+              "type": "string"
+            },
+            {
+              "name": "ai_confidence",
+              "type": "number"
+            },
+            {
+              "name": "line_sum",
+              "type": "number"
+            },
+            {
+              "name": "expected_total",
+              "type": "number"
+            },
+            {
+              "name": "issues",
+              "type": "array"
+            },
+            {
+              "name": "issues_text",
+              "type": "string"
+            },
+            {
+              "name": "dedup_key",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7f0aa3ce-1c8f-45d4-b0a0-5231d99f5bd7",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1794,
+        80
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "08204e8c-cfbe-44f1-9594-a058bc9c084e",
+              "name": "spreadsheet_id",
+              "value": "YOUR_GOOGLE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "e5a52964-10a0-45a5-91a3-230a0fcd1f50",
+              "name": "ap_reviewer_inbox",
+              "value": "reviewer@your-company.example",
+              "type": "string"
+            },
+            {
+              "id": "00fb3c5d-d7a1-4e30-ab22-bb489fe874f8",
+              "name": "review_timeout_days",
+              "value": "={{ 3 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true
+      }
+    },
+    {
+      "id": "39d63af9-90cd-47a8-a069-5c0d5b889997",
+      "name": "Find existing invoice",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        1976,
+        -120
+      ],
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoices"
+        },
+        "options": {},
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "dedup_key",
+              "lookupValue": "={{ $json.dedup_key }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "567fd87c-86e4-4388-8241-67f17367b52c",
+      "name": "Decide route",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "executeOnce": true,
+      "position": [
+        2314,
+        -120
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ccec3b36-f934-406d-9f9d-991b0e73b652",
+              "name": "is_duplicate",
+              "value": "={{ !!$json.doc_id && $json.dedup_key === $('When a validated invoice arrives').first().json.dedup_key }}",
+              "type": "boolean"
+            },
+            {
+              "id": "3b015cc2-aa2b-4a5a-8d9b-094b3dd57402",
+              "name": "route",
+              "value": "={{ (!!$json.doc_id && $json.dedup_key === $('When a validated invoice arrives').first().json.dedup_key) ? 'duplicate' : ($('When a validated invoice arrives').first().json.issues.length ? 'review' : 'clean') }}",
+              "type": "string"
+            },
+            {
+              "id": "3e5ad9f2-2bee-44b7-9407-f8f1e87cae98",
+              "name": "duplicate_of",
+              "value": "={{ $json.doc_id || '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b8813d60-746b-48e5-b03d-50cc51eac0f0",
+      "name": "Route",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2600,
+        -120
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "989f8da7-fd3d-427f-bf7c-14b8ddaeb7da",
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "clean"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "clean"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "387e6dc6-c744-4bcd-9ae5-e09c8acc5d9d",
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "duplicate"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "duplicate"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "2ca2aacf-3a0a-457c-ac51-68a4096a366d",
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "review"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "review"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "a55b4abf-09b9-4d44-a8ad-58033cc036b8",
+      "name": "Write to accounting sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        2990,
+        -300
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "doc_id": "={{ $('When a validated invoice arrives').first().json.doc_id }}",
+            "received_at": "={{ $('When a validated invoice arrives').first().json.received_at }}",
+            "source": "={{ $('When a validated invoice arrives').first().json.source }}",
+            "file_name": "={{ $('When a validated invoice arrives').first().json.file_name }}",
+            "vendor_name": "={{ $('When a validated invoice arrives').first().json.vendor_name }}",
+            "invoice_number": "={{ $('When a validated invoice arrives').first().json.invoice_number }}",
+            "invoice_date": "={{ $('When a validated invoice arrives').first().json.invoice_date }}",
+            "due_date": "={{ $('When a validated invoice arrives').first().json.due_date }}",
+            "currency": "={{ $('When a validated invoice arrives').first().json.currency }}",
+            "subtotal": "={{ $('When a validated invoice arrives').first().json.subtotal }}",
+            "tax": "={{ $('When a validated invoice arrives').first().json.tax }}",
+            "total": "={{ $('When a validated invoice arrives').first().json.total }}",
+            "line_items_count": "={{ $('When a validated invoice arrives').first().json.line_items_count }}",
+            "line_items_json": "={{ $('When a validated invoice arrives').first().json.line_items_json }}",
+            "ai_confidence": "={{ $('When a validated invoice arrives').first().json.ai_confidence }}",
+            "dedup_key": "={{ $('When a validated invoice arrives').first().json.dedup_key }}",
+            "validation_issues": "none",
+            "route": "clean",
+            "status": "auto_approved",
+            "written_at": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "doc_id"
+          ],
+          "schema": [
+            {
+              "id": "doc_id",
+              "displayName": "doc_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "file_name",
+              "displayName": "file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "vendor_name",
+              "displayName": "vendor_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "invoice_date",
+              "displayName": "invoice_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "due_date",
+              "displayName": "due_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "subtotal",
+              "displayName": "subtotal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tax",
+              "displayName": "tax",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total",
+              "displayName": "total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "line_items_count",
+              "displayName": "line_items_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "line_items_json",
+              "displayName": "line_items_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_confidence",
+              "displayName": "ai_confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "dedup_key",
+              "displayName": "dedup_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "validation_issues",
+              "displayName": "validation_issues",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "route",
+              "displayName": "route",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "written_at",
+              "displayName": "written_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "805e4053-d154-48e5-a888-9305abcb338d",
+      "name": "Log blocked duplicate",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        2990,
+        -120
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoice Review Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "doc_id": "={{ $('When a validated invoice arrives').first().json.doc_id }}",
+            "received_at": "={{ $('When a validated invoice arrives').first().json.received_at }}",
+            "file_name": "={{ $('When a validated invoice arrives').first().json.file_name }}",
+            "vendor_name": "={{ $('When a validated invoice arrives').first().json.vendor_name }}",
+            "invoice_number": "={{ $('When a validated invoice arrives').first().json.invoice_number }}",
+            "total": "={{ $('When a validated invoice arrives').first().json.total }}",
+            "issues": "=duplicate of {{ $('Decide route').first().json.duplicate_of }} (key {{ $('When a validated invoice arrives').first().json.dedup_key }})",
+            "decision": "blocked_duplicate",
+            "decided_at": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "doc_id"
+          ],
+          "schema": [
+            {
+              "id": "doc_id",
+              "displayName": "doc_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "file_name",
+              "displayName": "file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "vendor_name",
+              "displayName": "vendor_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total",
+              "displayName": "total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "issues",
+              "displayName": "issues",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decision",
+              "displayName": "decision",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decided_at",
+              "displayName": "decided_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "43163eb3-0e23-4d21-8454-4a07e2d0b0e9",
+      "name": "Notify AP: duplicate blocked",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "position": [
+        3328,
+        -120
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Config').first().json.ap_reviewer_inbox }}",
+        "subject": "=[Invoice AI] Duplicate blocked: {{ $('When a validated invoice arrives').first().json.vendor_name }} {{ $('When a validated invoice arrives').first().json.invoice_number }}",
+        "emailType": "html",
+        "message": "=<p>The file <b>{{ $('When a validated invoice arrives').first().json.file_name }}</b> matches an invoice already in the accounting sheet (doc {{ $('Decide route').first().json.duplicate_of }}). It was <b>not</b> written again.</p><p>Total {{ $('When a validated invoice arrives').first().json.currency }} {{ $('When a validated invoice arrives').first().json.total }}</p>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "webhookId": "1a3ab591-f122-4421-9d28-8fb5b168852b"
+    },
+    {
+      "id": "f066da44-ad9b-47b0-84e5-8436e2dd2939",
+      "name": "Prepare review",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2990,
+        100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0421a45d-c2d6-4a97-9955-867ec711effa",
+              "name": "review_url",
+              "value": "={{ $execution.resumeFormUrl }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ff25abdf-0261-40f6-8527-860a4bb89cec",
+      "name": "Log pending review",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        3250,
+        100
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoice Review Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "doc_id": "={{ $('When a validated invoice arrives').first().json.doc_id }}",
+            "received_at": "={{ $('When a validated invoice arrives').first().json.received_at }}",
+            "file_name": "={{ $('When a validated invoice arrives').first().json.file_name }}",
+            "vendor_name": "={{ $('When a validated invoice arrives').first().json.vendor_name }}",
+            "invoice_number": "={{ $('When a validated invoice arrives').first().json.invoice_number }}",
+            "total": "={{ $('When a validated invoice arrives').first().json.total }}",
+            "issues": "={{ $('When a validated invoice arrives').first().json.issues_text }}",
+            "decision": "pending_review",
+            "review_url": "={{ $json.review_url }}"
+          },
+          "matchingColumns": [
+            "doc_id"
+          ],
+          "schema": [
+            {
+              "id": "doc_id",
+              "displayName": "doc_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "file_name",
+              "displayName": "file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "vendor_name",
+              "displayName": "vendor_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total",
+              "displayName": "total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "issues",
+              "displayName": "issues",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decision",
+              "displayName": "decision",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "review_url",
+              "displayName": "review_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "eb21dfec-9a23-4031-9fbe-f9ba5511cc85",
+      "name": "Email AP reviewer",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "position": [
+        3510,
+        100
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Config').first().json.ap_reviewer_inbox }}",
+        "subject": "=[Invoice AI] Review needed: {{ $('When a validated invoice arrives').first().json.vendor_name || 'unknown vendor' }} {{ $('When a validated invoice arrives').first().json.invoice_number || '(no invoice no.)' }}",
+        "emailType": "html",
+        "message": "=<p><b>File:</b> {{ $('When a validated invoice arrives').first().json.file_name }} ({{ $('When a validated invoice arrives').first().json.source }})</p><p><b>Issues found:</b></p><ul>{{ $('When a validated invoice arrives').first().json.issues.map(i => '<li>' + i + '</li>').join('') }}</ul><table border=1 cellpadding=4 style=\"border-collapse:collapse\"><tr><td>Vendor</td><td>{{ $('When a validated invoice arrives').first().json.vendor_name }}</td></tr><tr><td>Invoice no.</td><td>{{ $('When a validated invoice arrives').first().json.invoice_number }}</td></tr><tr><td>Date / due</td><td>{{ $('When a validated invoice arrives').first().json.invoice_date }} / {{ $('When a validated invoice arrives').first().json.due_date }}</td></tr><tr><td>Lines sum / subtotal / tax / total</td><td>{{ $('When a validated invoice arrives').first().json.line_sum }} / {{ $('When a validated invoice arrives').first().json.subtotal }} / {{ $('When a validated invoice arrives').first().json.tax }} / <b>{{ $('When a validated invoice arrives').first().json.currency }} {{ $('When a validated invoice arrives').first().json.total }}</b></td></tr></table><p><a href=\"{{ $('Prepare review').first().json.review_url }}\">Open the review form</a> (expires in {{ $('Config').first().json.review_timeout_days }} days)</p>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "webhookId": "3ae17d55-e0d4-4a98-b0e6-053206ebc047"
+    },
+    {
+      "id": "9e08a093-3b4b-4f55-8757-afd3b144393d",
+      "name": "Wait for AP decision",
+      "webhookId": "305bb994-0139-45ed-a9aa-0506ee668b10",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        3770,
+        100
+      ],
+      "parameters": {
+        "resume": "form",
+        "formTitle": "=Review invoice {{ $('When a validated invoice arrives').first().json.file_name }}",
+        "formDescription": "=Issues: {{ $('When a validated invoice arrives').first().json.issues_text }}\n\nFields are pre-filled with what the AI read. Correct anything that is wrong, then approve or reject.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Decision",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Approve and write to accounting"
+                  },
+                  {
+                    "option": "Reject"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Vendor name",
+              "fieldType": "text",
+              "defaultValue": "={{ $('When a validated invoice arrives').first().json.vendor_name || '' }}"
+            },
+            {
+              "fieldLabel": "Invoice number",
+              "fieldType": "text",
+              "defaultValue": "={{ $('When a validated invoice arrives').first().json.invoice_number || '' }}"
+            },
+            {
+              "fieldLabel": "Invoice date (YYYY-MM-DD)",
+              "fieldType": "text",
+              "defaultValue": "={{ $('When a validated invoice arrives').first().json.invoice_date || '' }}"
+            },
+            {
+              "fieldLabel": "Due date (YYYY-MM-DD)",
+              "fieldType": "text",
+              "defaultValue": "={{ $('When a validated invoice arrives').first().json.due_date || '' }}"
+            },
+            {
+              "fieldLabel": "Total",
+              "fieldType": "number",
+              "defaultValue": "={{ $('When a validated invoice arrives').first().json.total ?? '' }}"
+            },
+            {
+              "fieldLabel": "Reviewer notes",
+              "fieldType": "textarea"
+            }
+          ]
+        },
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": "={{ $('Config').first().json.review_timeout_days }}",
+        "resumeUnit": "days",
+        "options": {}
+      }
+    },
+    {
+      "id": "2b187f01-cfd0-4fb4-90a3-db92eea4b10e",
+      "name": "AP decision",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        4056,
+        100
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "abdbff8b-0cf0-4bc7-97bc-c48f40734ee3",
+                    "leftValue": "={{ $json.Decision ?? '' }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "Approve and write to accounting"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "approve"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "0c9e758e-1947-4bde-93c0-83170b002303",
+                    "leftValue": "={{ $json.Decision ?? '' }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "Reject"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reject"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "other"
+        }
+      }
+    },
+    {
+      "id": "0d1f2600-448b-49c8-bec3-e15eb86e7908",
+      "name": "Write approved invoice",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        4420,
+        0
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "doc_id": "={{ $('When a validated invoice arrives').first().json.doc_id }}",
+            "received_at": "={{ $('When a validated invoice arrives').first().json.received_at }}",
+            "source": "={{ $('When a validated invoice arrives').first().json.source }}",
+            "file_name": "={{ $('When a validated invoice arrives').first().json.file_name }}",
+            "vendor_name": "={{ $('Wait for AP decision').first().json['Vendor name'] }}",
+            "invoice_number": "={{ $('Wait for AP decision').first().json['Invoice number'] }}",
+            "invoice_date": "={{ $('Wait for AP decision').first().json['Invoice date (YYYY-MM-DD)'] }}",
+            "due_date": "={{ $('Wait for AP decision').first().json['Due date (YYYY-MM-DD)'] }}",
+            "currency": "={{ $('When a validated invoice arrives').first().json.currency }}",
+            "subtotal": "={{ $('When a validated invoice arrives').first().json.subtotal }}",
+            "tax": "={{ $('When a validated invoice arrives').first().json.tax }}",
+            "total": "={{ $('Wait for AP decision').first().json.Total }}",
+            "line_items_count": "={{ $('When a validated invoice arrives').first().json.line_items_count }}",
+            "line_items_json": "={{ $('When a validated invoice arrives').first().json.line_items_json }}",
+            "ai_confidence": "={{ $('When a validated invoice arrives').first().json.ai_confidence }}",
+            "dedup_key": "={{ ($('Wait for AP decision').first().json['Vendor name']||'').toLowerCase().replace(/[^a-z0-9]/g,'') }}|{{ ($('Wait for AP decision').first().json['Invoice number']||'').toLowerCase().replace(/[^a-z0-9]/g,'') }}|{{ Math.round(Number($('Wait for AP decision').first().json.Total)*100)/100 }}",
+            "validation_issues": "={{ $('When a validated invoice arrives').first().json.issues_text }}",
+            "route": "review",
+            "status": "approved_after_review",
+            "reviewer_notes": "={{ $('Wait for AP decision').first().json['Reviewer notes'] || '' }}",
+            "written_at": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "doc_id"
+          ],
+          "schema": [
+            {
+              "id": "doc_id",
+              "displayName": "doc_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "file_name",
+              "displayName": "file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "vendor_name",
+              "displayName": "vendor_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "invoice_date",
+              "displayName": "invoice_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "due_date",
+              "displayName": "due_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "subtotal",
+              "displayName": "subtotal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tax",
+              "displayName": "tax",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total",
+              "displayName": "total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "line_items_count",
+              "displayName": "line_items_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "line_items_json",
+              "displayName": "line_items_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_confidence",
+              "displayName": "ai_confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "dedup_key",
+              "displayName": "dedup_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "validation_issues",
+              "displayName": "validation_issues",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "route",
+              "displayName": "route",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reviewer_notes",
+              "displayName": "reviewer_notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "written_at",
+              "displayName": "written_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e64ab049-1a84-44b5-b8c4-bd2872ba3fe5",
+      "name": "Log decision: approved",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        4732,
+        0
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoice Review Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "doc_id": "={{ $('When a validated invoice arrives').first().json.doc_id }}",
+            "received_at": "={{ $('When a validated invoice arrives').first().json.received_at }}",
+            "file_name": "={{ $('When a validated invoice arrives').first().json.file_name }}",
+            "vendor_name": "={{ $('When a validated invoice arrives').first().json.vendor_name }}",
+            "invoice_number": "={{ $('When a validated invoice arrives').first().json.invoice_number }}",
+            "total": "={{ $('When a validated invoice arrives').first().json.total }}",
+            "issues": "={{ $('When a validated invoice arrives').first().json.issues_text }}",
+            "decision": "approved",
+            "reviewer_notes": "={{ $('Wait for AP decision').first().json['Reviewer notes'] || '' }}",
+            "decided_at": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "doc_id"
+          ],
+          "schema": [
+            {
+              "id": "doc_id",
+              "displayName": "doc_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "file_name",
+              "displayName": "file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "vendor_name",
+              "displayName": "vendor_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total",
+              "displayName": "total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "issues",
+              "displayName": "issues",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decision",
+              "displayName": "decision",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reviewer_notes",
+              "displayName": "reviewer_notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decided_at",
+              "displayName": "decided_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "854124e7-ef77-4c04-8609-aef3e98fbc5a",
+      "name": "Log decision: rejected",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        4420,
+        200
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoice Review Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "doc_id": "={{ $('When a validated invoice arrives').first().json.doc_id }}",
+            "received_at": "={{ $('When a validated invoice arrives').first().json.received_at }}",
+            "file_name": "={{ $('When a validated invoice arrives').first().json.file_name }}",
+            "vendor_name": "={{ $('When a validated invoice arrives').first().json.vendor_name }}",
+            "invoice_number": "={{ $('When a validated invoice arrives').first().json.invoice_number }}",
+            "total": "={{ $('When a validated invoice arrives').first().json.total }}",
+            "issues": "={{ $('When a validated invoice arrives').first().json.issues_text }}",
+            "decision": "rejected",
+            "reviewer_notes": "={{ $('Wait for AP decision').first().json['Reviewer notes'] || '' }}",
+            "decided_at": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "doc_id"
+          ],
+          "schema": [
+            {
+              "id": "doc_id",
+              "displayName": "doc_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "file_name",
+              "displayName": "file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "vendor_name",
+              "displayName": "vendor_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total",
+              "displayName": "total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "issues",
+              "displayName": "issues",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decision",
+              "displayName": "decision",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reviewer_notes",
+              "displayName": "reviewer_notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decided_at",
+              "displayName": "decided_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a50e8cd5-6a7b-45ae-9c26-3b086b6d098b",
+      "name": "Log review expired",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        4420,
+        400
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoice Review Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "doc_id": "={{ $('When a validated invoice arrives').first().json.doc_id }}",
+            "received_at": "={{ $('When a validated invoice arrives').first().json.received_at }}",
+            "file_name": "={{ $('When a validated invoice arrives').first().json.file_name }}",
+            "vendor_name": "={{ $('When a validated invoice arrives').first().json.vendor_name }}",
+            "invoice_number": "={{ $('When a validated invoice arrives').first().json.invoice_number }}",
+            "total": "={{ $('When a validated invoice arrives').first().json.total }}",
+            "issues": "={{ $('When a validated invoice arrives').first().json.issues_text }}",
+            "decision": "expired_no_decision",
+            "reviewer_notes": "={{ $('Wait for AP decision').first().json['Reviewer notes'] || '' }}",
+            "decided_at": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "doc_id"
+          ],
+          "schema": [
+            {
+              "id": "doc_id",
+              "displayName": "doc_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "file_name",
+              "displayName": "file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "vendor_name",
+              "displayName": "vendor_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total",
+              "displayName": "total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "issues",
+              "displayName": "issues",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decision",
+              "displayName": "decision",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reviewer_notes",
+              "displayName": "reviewer_notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decided_at",
+              "displayName": "decided_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "When a validated invoice arrives": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Find existing invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find existing invoice": {
+      "main": [
+        [
+          {
+            "node": "Decide route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide route": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "Write to accounting sheet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log blocked duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log blocked duplicate": {
+      "main": [
+        [
+          {
+            "node": "Notify AP: duplicate blocked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare review": {
+      "main": [
+        [
+          {
+            "node": "Log pending review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log pending review": {
+      "main": [
+        [
+          {
+            "node": "Email AP reviewer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email AP reviewer": {
+      "main": [
+        [
+          {
+            "node": "Wait for AP decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for AP decision": {
+      "main": [
+        [
+          {
+            "node": "AP decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AP decision": {
+      "main": [
+        [
+          {
+            "node": "Write approved invoice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log decision: rejected",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log review expired",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write approved invoice": {
+      "main": [
+        [
+          {
+            "node": "Log decision: approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "portfolio": "Portfolio build (demo data) - credentials stripped"
+  }
+}

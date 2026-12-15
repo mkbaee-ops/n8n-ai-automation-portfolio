@@ -1,0 +1,193 @@
+{
+  "name": "Support Desk · Deliver reply to customer",
+  "nodes": [
+    {
+      "id": "39ffa2ae-805b-4669-b5de-41a93f623bef",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -78,
+        -320
+      ],
+      "parameters": {
+        "content": "## Deliver reply to customer\n**Inputs:** `to`, `subject`, `body_html`, `ticket_id`\n**Output:** `{ ok, message_id, delivered_to, demo_redirected }`\n\nOne place for outbound mail, reused by the auto-answer path and the human-approved path.\n\n**Demo safety switch:** while `demo_mode` is true every reply is redirected to the sandbox inbox and the real recipient is shown in the subject. Nothing reaches a real customer.",
+        "height": 300,
+        "width": 1300,
+        "color": 5
+      }
+    },
+    {
+      "id": "395fd392-1791-4758-bcce-2bb866b3b9bb",
+      "name": "When a reply must be sent",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "to",
+              "type": "string"
+            },
+            {
+              "name": "subject",
+              "type": "string"
+            },
+            {
+              "name": "body_html",
+              "type": "string"
+            },
+            {
+              "name": "ticket_id",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "78fcec8f-ae14-4b13-9244-f40933a3715e",
+      "name": "Delivery config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "61266341-43e9-4935-84c8-cdfc4f9a04a6",
+              "name": "demo_mode",
+              "value": "={{ true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "91fc7bbf-f291-41b8-85f9-d467b0963747",
+              "name": "sandbox_inbox",
+              "value": "reviewer@your-company.example",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true
+      }
+    },
+    {
+      "id": "273266f3-e580-47b5-9a26-24d2fd10e549",
+      "name": "Send email via Gmail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.demo_mode ? $json.sandbox_inbox : $json.to }}",
+        "subject": "={{ $json.demo_mode ? '[DEMO to ' + $json.to + '] ' : '' }}{{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.body_html }}<p style=\"color:#888;font-size:12px\">Ticket {{ $json.ticket_id }}</p>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "webhookId": "3c79d661-235b-458c-8d98-7ccf97d29a6f"
+    },
+    {
+      "id": "514e7900-63b7-4340-85e6-11c715710c66",
+      "name": "Return",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        780,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fdd51ed7-04c6-47ac-b18c-e7ced53e3224",
+              "name": "ok",
+              "value": "={{ true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "4b686c57-7c38-4a56-b840-8c2b01b99bed",
+              "name": "message_id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "4967c66e-95b4-4a7e-8efe-e4ba07a8bd1a",
+              "name": "delivered_to",
+              "value": "={{ $('Delivery config').item.json.demo_mode ? $('Delivery config').item.json.sandbox_inbox : $('Delivery config').item.json.to }}",
+              "type": "string"
+            },
+            {
+              "id": "b2f5535d-92cf-4c1b-9555-50ecc9057563",
+              "name": "demo_redirected",
+              "value": "={{ $('Delivery config').item.json.demo_mode }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "When a reply must be sent": {
+      "main": [
+        [
+          {
+            "node": "Delivery config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delivery config": {
+      "main": [
+        [
+          {
+            "node": "Send email via Gmail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send email via Gmail": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "portfolio": "Portfolio build (demo data) - credentials stripped"
+  }
+}

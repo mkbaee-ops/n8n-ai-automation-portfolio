@@ -1,0 +1,171 @@
+{
+  "name": "Portfolio · Setup demo spreadsheet (one-off)",
+  "nodes": [
+    {
+      "id": "5cc79413-3df3-4b95-b63e-2bf2d2d33681",
+      "name": "Run setup",
+      "webhookId": "fada2119-bb0d-48c6-841e-b4717ca1dd44",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "portfolio-setup",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "56439a73-7852-43cb-82c0-b23a147d5ac4",
+      "name": "Create spreadsheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "resource": "spreadsheet",
+        "title": "n8n Portfolio - Demo Data (fictional)",
+        "sheetsUi": {
+          "sheetValues": [
+            {
+              "title": "Tickets"
+            },
+            {
+              "title": "Invoices"
+            },
+            {
+              "title": "Invoice Review Log"
+            },
+            {
+              "title": "Leads CRM"
+            },
+            {
+              "title": "Content Queue"
+            },
+            {
+              "title": "Publish Log"
+            },
+            {
+              "title": "Errors"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f710ab4c-f5da-43ad-869d-ace9ebae62f3",
+      "name": "Header rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const id=$input.first().json.spreadsheetId;\nconst tabs={\"Tickets\": [\"ticket_id\", \"received_at\", \"channel\", \"customer_name\", \"customer_email\", \"subject\", \"message\", \"intent\", \"urgency\", \"sentiment\", \"ai_confidence\", \"kb_sources\", \"route\", \"status\", \"final_reply\", \"reviewer_notes\", \"sla_due_at\", \"sla_breached\", \"review_url\", \"resolved_at\"], \"Invoices\": [\"doc_id\", \"received_at\", \"source\", \"file_name\", \"vendor_name\", \"invoice_number\", \"invoice_date\", \"due_date\", \"currency\", \"subtotal\", \"tax\", \"total\", \"line_items_count\", \"line_items_json\", \"ai_confidence\", \"validation_issues\", \"route\", \"status\", \"reviewer_notes\", \"dedup_key\", \"written_at\"], \"Invoice Review Log\": [\"doc_id\", \"received_at\", \"file_name\", \"vendor_name\", \"invoice_number\", \"total\", \"issues\", \"decision\", \"reviewer_notes\", \"review_url\", \"decided_at\"], \"Leads CRM\": [\"email\", \"name\", \"company\", \"website\", \"source\", \"status\", \"fit_score\", \"tier\", \"rubric_json\", \"reasons\", \"angle\", \"email_subject\", \"gmail_draft_id\", \"robots_allowed\", \"pages_fetched\", \"error\", \"created_at\", \"updated_at\"], \"Content Queue\": [\"item_id\", \"batch_id\", \"source_url\", \"source_title\", \"channel\", \"content\", \"scheduled_for\", \"status\", \"review_note\", \"created_at\", \"published_at\"], \"Publish Log\": [\"item_id\", \"channel\", \"scheduled_for\", \"published_at\", \"content_preview\", \"note\"], \"Errors\": [\"at\", \"workflow\", \"node\", \"error\", \"execution_url\"]};\nreturn Object.entries(tabs).map(([t,h])=>({json:{spreadsheetId:id,range:encodeURIComponent(t+'!A1'),values:[h]}}));"
+      }
+    },
+    {
+      "id": "687c270e-5d5c-4de1-ba3f-bf09a52496dd",
+      "name": "Write header",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{ $json.spreadsheetId }}/values/{{ $json.range }}?valueInputOption=RAW",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({values:$json.values}) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "24ba3aa4-a001-4f49-8f55-be18e16f5c7a",
+      "name": "Result",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        0
+      ],
+      "parameters": {
+        "aggregate": "aggregateIndividualFields",
+        "fieldsToAggregate": {
+          "fieldToAggregate": [
+            {
+              "fieldToAggregate": "spreadsheetId"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Run setup": {
+      "main": [
+        [
+          {
+            "node": "Create spreadsheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create spreadsheet": {
+      "main": [
+        [
+          {
+            "node": "Header rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Header rows": {
+      "main": [
+        [
+          {
+            "node": "Write header",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write header": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "portfolio": "Portfolio build (demo data) - credentials stripped"
+  }
+}

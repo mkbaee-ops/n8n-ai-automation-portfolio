@@ -1,0 +1,219 @@
+{
+  "name": "Content · Get article text",
+  "nodes": [
+    {
+      "id": "731e4ea7-541f-4083-812c-0cbbe6b03f58",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -78,
+        -400
+      ],
+      "parameters": {
+        "content": "## Get article text\n**In:** `article_url`  **Out:** same shape as the YouTube sub-workflow `{ ok, source_type, source_quality, title, author, text }` so the caller never branches on the source again.\n\nHTTP (15 s timeout, 3 tries) → HTML extract (title, og:title, author meta, paragraphs inside `article`/`main`, fallback to all `<p>`).",
+        "height": 360,
+        "width": 1430,
+        "color": 5
+      }
+    },
+    {
+      "id": "1bd5f0a8-acfc-4bbf-8118-1ebb55888b06",
+      "name": "When an article is requested",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "article_url",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5b5bb2ce-6d4f-4eee-9e8c-8ae171ccb5bc",
+      "name": "Download article",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "url": "={{ $json.article_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (compatible; N8nPortfolioContentBot/1.0)"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "a1afb19d-e9a8-45db-8dcb-7d4b1ccb470c",
+      "name": "Extract article parts",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "dataPropertyName": "data",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "title",
+              "cssSelector": "title"
+            },
+            {
+              "key": "og_title",
+              "cssSelector": "meta[property='og:title']",
+              "returnValue": "attribute",
+              "attribute": "content"
+            },
+            {
+              "key": "author",
+              "cssSelector": "meta[name=author]",
+              "returnValue": "attribute",
+              "attribute": "content"
+            },
+            {
+              "key": "article_paragraphs",
+              "cssSelector": "article p, main p, article li, main li",
+              "returnArray": true
+            },
+            {
+              "key": "all_paragraphs",
+              "cssSelector": "p",
+              "returnArray": true
+            }
+          ]
+        },
+        "options": {
+          "trimValues": true,
+          "cleanUpText": true
+        }
+      }
+    },
+    {
+      "id": "c763d6fd-b876-4f3f-962d-d6cb5becc9d1",
+      "name": "Return article",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        780,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "890c3881-fb9d-4744-b36c-b461ee22feb0",
+              "name": "ok",
+              "value": "={{ ((($json.article_paragraphs || []).length > 3 ? $json.article_paragraphs : ($json.all_paragraphs || [])).join(' ')).length > 300 }}",
+              "type": "boolean"
+            },
+            {
+              "id": "58bc34ff-ac35-45d5-a282-a729e35719ef",
+              "name": "source_type",
+              "value": "article",
+              "type": "string"
+            },
+            {
+              "id": "ab9a957f-07d9-4286-9bba-2a250b57cfe5",
+              "name": "source_quality",
+              "value": "={{ ($json.article_paragraphs || []).length > 3 ? 'article_body' : 'all_paragraphs' }}",
+              "type": "string"
+            },
+            {
+              "id": "557c4e3c-fdc0-4587-9736-25e102d1ed80",
+              "name": "title",
+              "value": "={{ $json.og_title || $json.title || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "1f8603cb-3d89-48bf-a938-5860c670b83b",
+              "name": "author",
+              "value": "={{ $json.author || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "ea72b2b6-f0cd-40c8-8fb6-8d9af4e158f8",
+              "name": "text",
+              "value": "={{ (($json.article_paragraphs || []).length > 3 ? $json.article_paragraphs : ($json.all_paragraphs || [])).join('\\n').slice(0, 30000) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "When an article is requested": {
+      "main": [
+        [
+          {
+            "node": "Download article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download article": {
+      "main": [
+        [
+          {
+            "node": "Extract article parts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract article parts": {
+      "main": [
+        [
+          {
+            "node": "Return article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "portfolio": "Portfolio build (demo data) - credentials stripped"
+  }
+}

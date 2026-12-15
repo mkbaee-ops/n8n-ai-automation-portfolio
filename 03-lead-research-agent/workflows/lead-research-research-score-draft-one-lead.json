@@ -1,0 +1,1149 @@
+{
+  "name": "Lead Research · Research, score & draft one lead",
+  "nodes": [
+    {
+      "id": "7556bdce-d716-4fa1-93ea-30b68e6ba0cb",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -78,
+        -780
+      ],
+      "parameters": {
+        "content": "## Research, score & draft ONE lead\nTyped inputs (lead + config). Stateful by contract: upserts the CRM row and may create a Gmail **draft** (never sends).\n\n1. Fetch homepage via the robots-aware fetch sub-workflow. Blocked / failed → CRM status and stop.\n2. **AI agent** scores fit against a written rubric. Tool: the same fetch sub-workflow, so it can open more pages when the homepage is thin. Strict JSON output (score, tier, per-criterion evidence, disqualifiers) with auto-fix.\n3. Score ≥ threshold → second LLM writes a personalised first email (structured subject/body) → **Gmail draft**.\n4. CRM row upserted by email with status, score, reasons, draft id.",
+        "height": 480,
+        "width": 2132,
+        "color": 5
+      }
+    },
+    {
+      "id": "bc778f92-5fc1-4102-b39d-9a3ebcb490e3",
+      "name": "When a lead is handed over",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "email",
+              "type": "string"
+            },
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "company",
+              "type": "string"
+            },
+            {
+              "name": "website",
+              "type": "string"
+            },
+            {
+              "name": "source",
+              "type": "string"
+            },
+            {
+              "name": "notes",
+              "type": "string"
+            },
+            {
+              "name": "spreadsheet_id",
+              "type": "string"
+            },
+            {
+              "name": "min_fit_score",
+              "type": "number"
+            },
+            {
+              "name": "sender_name",
+              "type": "string"
+            },
+            {
+              "name": "sender_offer",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "971b6066-e45e-4c6d-966a-8acf2973bd57",
+      "name": "Fetch homepage",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SET_ID_OF: Lead Research · Tool: Fetch web page (robots-aware)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "url": "={{ $json.website }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "addf8871-526b-43d6-a70c-82951fbcc1ce",
+      "name": "Homepage fetched?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0a8f482f-5087-4c81-aead-b76df3b4cd49",
+              "leftValue": "={{ $json.ok }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "c9907088-d42c-4ffb-9a8d-6a74e1f54368",
+      "name": "CRM · fetch failed",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        780,
+        200
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('When a lead is handed over').first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads CRM"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "email": "={{ $('When a lead is handed over').first().json.email }}",
+            "name": "={{ $('When a lead is handed over').first().json.name }}",
+            "company": "={{ $('When a lead is handed over').first().json.company }}",
+            "website": "={{ $('When a lead is handed over').first().json.website }}",
+            "source": "={{ $('When a lead is handed over').first().json.source }}",
+            "updated_at": "={{ $now.toISO() }}",
+            "status": "={{ $json.robots_allowed ? 'fetch_failed' : 'blocked_by_robots' }}",
+            "robots_allowed": "={{ $json.robots_allowed }}",
+            "error": "={{ $json.error }}",
+            "pages_fetched": "0"
+          },
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": [
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "website",
+              "displayName": "website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "robots_allowed",
+              "displayName": "robots_allowed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error",
+              "displayName": "error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "pages_fetched",
+              "displayName": "pages_fetched",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0e6c3aba-fe2e-4e13-a2af-df3f245efab2",
+      "name": "Score lead against rubric",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "position": [
+        780,
+        -120
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Lead: {{ $('When a lead is handed over').first().json.name }} <{{ $('When a lead is handed over').first().json.email }}> at {{ $('When a lead is handed over').first().json.company }}\nWebsite: {{ $('When a lead is handed over').first().json.website }}\nNotes from the lead: {{ $('When a lead is handed over').first().json.notes || '-' }}\n\nHOMEPAGE (already fetched for you)\nTitle: {{ $('Fetch homepage').first().json.title }}\nMeta description: {{ $('Fetch homepage').first().json.description }}\nHeadings: {{ $('Fetch homepage').first().json.headings }}\nText: {{ $('Fetch homepage').first().json.text }}",
+        "hasOutputParser": true,
+        "options": {
+          "maxIterations": 6,
+          "systemMessage": "=You are a B2B lead researcher for {{ $('When a lead is handed over').first().json.sender_name }}, which sells: {{ $('When a lead is handed over').first().json.sender_offer }}\nToday is {{ $now.toFormat('d LLLL yyyy') }}.\n\nScore how well this company fits, using ONLY evidence from its website. If the homepage is thin, open at most 2 more pages on the same site (e.g. /about, /services, /pricing, a product or catalogue page) with the fetch tool. Never invent facts.\n\nRUBRIC (max 100):\n1. business_model (25): a real business selling products or services online.\n2. manual_work_signals (25): visible repetitive operations that automation could remove (catalogue updates, order handling, bookings, form intake, support questions, reporting).\n3. size_fit (15): small or mid-sized operation (not a global enterprise, not an empty hobby page).\n4. digital_maturity (15): has a working site with structured content but no sign of existing automation/integrations.\n5. reachability (10): a named contact or clear way to reach a decision maker.\n6. evidence_quality (10): enough real content to judge.\n\nDisqualifiers (score <= 20): placeholder/parked/test pages with no business, under construction, or the site blocks research.\nTier: A >= 75, B 60-74, C 40-59, D < 40.\nrecommended_angle: one concrete automation idea tied to evidence you saw."
+        }
+      }
+    },
+    {
+      "id": "86aaa0d8-8de7-4236-9b76-c5df61e59c81",
+      "name": "Gemini · researcher",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        676,
+        140
+      ],
+      "parameters": {
+        "modelName": "models/gemini-flash-lite-latest",
+        "options": {
+          "temperature": 0.2,
+          "maxOutputTokens": 4096
+        }
+      }
+    },
+    {
+      "id": "7d92482b-5873-44c6-94fa-2b9c0c708e58",
+      "name": "Fetch company web page",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        910,
+        140
+      ],
+      "parameters": {
+        "description": "Fetch ONE page of the lead's own website and return its title, meta description, headings and visible text (max 3,000 chars). Respects robots.txt: if ok=false read the error and do not retry the same URL. Use only for pages on the lead's domain, e.g. https://example.com/about. Max 2 calls per lead.",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SET_ID_OF: Lead Research · Tool: Fetch web page (robots-aware)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "url": "={{ $fromAI('url', 'Absolute URL of a page on the lead\\'s own website, e.g. https://acme.com/about', 'string') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "1a7fcbe2-1523-4f74-9078-f5764a7022bd",
+      "name": "Fit score schema",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1144,
+        140
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"fit_score\",\n    \"tier\",\n    \"rubric\",\n    \"reasons\",\n    \"recommended_angle\",\n    \"disqualifiers\",\n    \"pages_used\"\n  ],\n  \"properties\": {\n    \"fit_score\": {\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 100\n    },\n    \"tier\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"A\",\n        \"B\",\n        \"C\",\n        \"D\"\n      ]\n    },\n    \"rubric\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"required\": [\n          \"criterion\",\n          \"points\",\n          \"max\",\n          \"evidence\"\n        ],\n        \"properties\": {\n          \"criterion\": {\n            \"type\": \"string\"\n          },\n          \"points\": {\n            \"type\": \"integer\"\n          },\n          \"max\": {\n            \"type\": \"integer\"\n          },\n          \"evidence\": {\n            \"type\": \"string\"\n          }\n        }\n      }\n    },\n    \"reasons\": {\n      \"type\": \"string\",\n      \"description\": \"2-3 sentences\"\n    },\n    \"recommended_angle\": {\n      \"type\": \"string\"\n    },\n    \"disqualifiers\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      }\n    },\n    \"pages_used\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      }\n    }\n  }\n}",
+        "autoFix": true
+      }
+    },
+    {
+      "id": "e5f5ec40-39d2-4ede-8b0b-cfca4bc684b1",
+      "name": "Gemini · JSON fixer",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1144,
+        360
+      ],
+      "parameters": {
+        "modelName": "models/gemini-flash-lite-latest",
+        "options": {
+          "temperature": 0,
+          "maxOutputTokens": 4096
+        }
+      }
+    },
+    {
+      "id": "2d0dd172-2ea6-41f8-b467-4159e29379a3",
+      "name": "Good fit?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1196,
+        -120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "af8bfb97-1ef9-4ba9-b59f-d9ee3d5fee72",
+              "leftValue": "={{ $('Score lead against rubric').first().json.output.fit_score }}",
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              },
+              "rightValue": "={{ $('When a lead is handed over').first().json.min_fit_score }}"
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "0edfdbb2-bc68-4e15-a88e-621f736a71b8",
+      "name": "Write first email",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "position": [
+        1508,
+        -240
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Lead: {{ $('When a lead is handed over').first().json.name }} ({{ $('When a lead is handed over').first().json.company }}, {{ $('When a lead is handed over').first().json.website }})\nTheir notes: {{ $('When a lead is handed over').first().json.notes || '-' }}\nWhat we saw on their site: {{ $('Score lead against rubric').first().json.output.reasons }}\nAngle to use: {{ $('Score lead against rubric').first().json.output.recommended_angle }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "=You write short, specific first-touch emails for {{ $('When a lead is handed over').first().json.sender_name }} ({{ $('When a lead is handed over').first().json.sender_offer }}).\nRules: 70-120 words; first line references something concrete from their website; one automation idea with a plausible benefit (no invented numbers or client names); one low-friction call to action (a 15-minute call or a reply); plain text, no links, no emojis; sign off as {{ $('When a lead is handed over').first().json.sender_name }}. Subject: under 8 words, no clickbait."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "222ef362-1e00-477a-80a5-6c56c65860fa",
+      "name": "Gemini · copywriter",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1456,
+        0
+      ],
+      "parameters": {
+        "modelName": "models/gemini-flash-lite-latest",
+        "options": {
+          "temperature": 0.6,
+          "maxOutputTokens": 4096
+        }
+      }
+    },
+    {
+      "id": "9026169e-d60d-4044-8b53-c53dab55dfe6",
+      "name": "Email schema",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1690,
+        0
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"subject\",\n    \"body\"\n  ],\n  \"properties\": {\n    \"subject\": {\n      \"type\": \"string\"\n    },\n    \"body\": {\n      \"type\": \"string\"\n    }\n  }\n}",
+        "autoFix": true
+      }
+    },
+    {
+      "id": "3bf7c761-9704-4a08-bfeb-b3762f229c6b",
+      "name": "Save Gmail draft",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "position": [
+        1820,
+        -240
+      ],
+      "parameters": {
+        "resource": "draft",
+        "operation": "create",
+        "subject": "={{ $json.output.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.output.body }}",
+        "options": {
+          "sendTo": "={{ $('When a lead is handed over').first().json.email }}"
+        }
+      },
+      "webhookId": "f85f24ed-437f-4ea4-ae3b-c90363dd020e"
+    },
+    {
+      "id": "31398128-183b-4ebf-873e-d9e1b02f5ce4",
+      "name": "CRM · draft ready",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        2132,
+        -240
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('When a lead is handed over').first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads CRM"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "email": "={{ $('When a lead is handed over').first().json.email }}",
+            "name": "={{ $('When a lead is handed over').first().json.name }}",
+            "company": "={{ $('When a lead is handed over').first().json.company }}",
+            "website": "={{ $('When a lead is handed over').first().json.website }}",
+            "source": "={{ $('When a lead is handed over').first().json.source }}",
+            "updated_at": "={{ $now.toISO() }}",
+            "fit_score": "={{ $('Score lead against rubric').first().json.output.fit_score }}",
+            "tier": "={{ $('Score lead against rubric').first().json.output.tier }}",
+            "rubric_json": "={{ JSON.stringify($('Score lead against rubric').first().json.output.rubric) }}",
+            "reasons": "={{ $('Score lead against rubric').first().json.output.reasons }}",
+            "angle": "={{ $('Score lead against rubric').first().json.output.recommended_angle }}",
+            "robots_allowed": "true",
+            "pages_fetched": "={{ 1 + ($('Score lead against rubric').first().json.output.pages_used || []).filter(u => u !== $('When a lead is handed over').first().json.website).length }}",
+            "error": "",
+            "status": "draft_ready",
+            "email_subject": "={{ $('Write first email').first().json.output.subject }}",
+            "gmail_draft_id": "={{ $json.id }}"
+          },
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": [
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "website",
+              "displayName": "website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fit_score",
+              "displayName": "fit_score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tier",
+              "displayName": "tier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rubric_json",
+              "displayName": "rubric_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reasons",
+              "displayName": "reasons",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "angle",
+              "displayName": "angle",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "robots_allowed",
+              "displayName": "robots_allowed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "pages_fetched",
+              "displayName": "pages_fetched",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error",
+              "displayName": "error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email_subject",
+              "displayName": "email_subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "gmail_draft_id",
+              "displayName": "gmail_draft_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0c692130-d822-491c-8df3-00742a681c44",
+      "name": "CRM · not a fit",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        1508,
+        180
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('When a lead is handed over').first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads CRM"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "email": "={{ $('When a lead is handed over').first().json.email }}",
+            "name": "={{ $('When a lead is handed over').first().json.name }}",
+            "company": "={{ $('When a lead is handed over').first().json.company }}",
+            "website": "={{ $('When a lead is handed over').first().json.website }}",
+            "source": "={{ $('When a lead is handed over').first().json.source }}",
+            "updated_at": "={{ $now.toISO() }}",
+            "fit_score": "={{ $('Score lead against rubric').first().json.output.fit_score }}",
+            "tier": "={{ $('Score lead against rubric').first().json.output.tier }}",
+            "rubric_json": "={{ JSON.stringify($('Score lead against rubric').first().json.output.rubric) }}",
+            "reasons": "={{ $('Score lead against rubric').first().json.output.reasons }}",
+            "angle": "={{ $('Score lead against rubric').first().json.output.recommended_angle }}",
+            "robots_allowed": "true",
+            "pages_fetched": "={{ 1 + ($('Score lead against rubric').first().json.output.pages_used || []).filter(u => u !== $('When a lead is handed over').first().json.website).length }}",
+            "error": "",
+            "status": "not_a_fit"
+          },
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": [
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "website",
+              "displayName": "website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fit_score",
+              "displayName": "fit_score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tier",
+              "displayName": "tier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rubric_json",
+              "displayName": "rubric_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reasons",
+              "displayName": "reasons",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "angle",
+              "displayName": "angle",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "robots_allowed",
+              "displayName": "robots_allowed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "pages_fetched",
+              "displayName": "pages_fetched",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error",
+              "displayName": "error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a0f70eb8-afe1-49d1-b764-184aa0f2846b",
+      "name": "Return result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2444,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "42107818-7730-400e-9051-3d639d204ce7",
+              "name": "email",
+              "value": "={{ $('When a lead is handed over').first().json.email }}",
+              "type": "string"
+            },
+            {
+              "id": "4d397828-598e-42eb-aa42-969ca7f0adeb",
+              "name": "status",
+              "value": "={{ $json.status }}",
+              "type": "string"
+            },
+            {
+              "id": "ce13ebd8-0172-405d-b216-c78ac2b41fbe",
+              "name": "fit_score",
+              "value": "={{ $json.fit_score ?? '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "When a lead is handed over": {
+      "main": [
+        [
+          {
+            "node": "Fetch homepage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch homepage": {
+      "main": [
+        [
+          {
+            "node": "Homepage fetched?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Homepage fetched?": {
+      "main": [
+        [
+          {
+            "node": "Score lead against rubric",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "CRM · fetch failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score lead against rubric": {
+      "main": [
+        [
+          {
+            "node": "Good fit?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Good fit?": {
+      "main": [
+        [
+          {
+            "node": "Write first email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "CRM · not a fit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write first email": {
+      "main": [
+        [
+          {
+            "node": "Save Gmail draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Gmail draft": {
+      "main": [
+        [
+          {
+            "node": "CRM · draft ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM · draft ready": {
+      "main": [
+        [
+          {
+            "node": "Return result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM · not a fit": {
+      "main": [
+        [
+          {
+            "node": "Return result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM · fetch failed": {
+      "main": [
+        [
+          {
+            "node": "Return result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini · researcher": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Score lead against rubric",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch company web page": {
+      "ai_tool": [
+        [
+          {
+            "node": "Score lead against rubric",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fit score schema": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Score lead against rubric",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini · JSON fixer": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Fit score schema",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Email schema",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini · copywriter": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Write first email",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email schema": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Write first email",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "portfolio": "Portfolio build (demo data) - credentials stripped"
+  }
+}

@@ -1,0 +1,237 @@
+{
+  "name": "Portfolio · Shared error handler",
+  "nodes": [
+    {
+      "id": "84e5ac27-fc69-4bd1-ab4f-cb0e3c3323bc",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -52,
+        -280
+      ],
+      "parameters": {
+        "content": "## Shared error handler\nEvery portfolio workflow points its **Settings → Error workflow** here.\n\n1. Error Trigger receives workflow + execution + failing node.\n2. Build a clean alert (no stack traces).\n3. Upsert into the `Errors` tab **first** (keyed by execution URL, so a retried write can never duplicate) (durable trace), then email the ops inbox.\n\nRecursion trap avoided: the email node continues on error, so a Gmail outage still leaves the Sheets row.",
+        "height": 260,
+        "width": 1300,
+        "color": 6
+      }
+    },
+    {
+      "id": "8b660da8-6a35-4077-a88e-d6460d1863a9",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "0ffbb3fb-45d0-4d48-ab10-092982796d24",
+      "name": "Build alert",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2c011aa2-a68f-4d93-bf4f-63cf022ac107",
+              "name": "at",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "c3472538-88e5-4442-9945-ac170ffef728",
+              "name": "workflow",
+              "value": "={{ $json.workflow.name }}",
+              "type": "string"
+            },
+            {
+              "id": "e45d2b77-7ad9-426c-8dab-afca93ec86ad",
+              "name": "node",
+              "value": "={{ $json.execution.lastNodeExecuted || 'trigger' }}",
+              "type": "string"
+            },
+            {
+              "id": "f221fe87-0f43-4170-bfd1-387ce4b219c1",
+              "name": "error",
+              "value": "={{ ($json.execution.error?.message || $json.trigger?.error?.message || 'unknown error').slice(0,500) }}",
+              "type": "string"
+            },
+            {
+              "id": "ad74e3a2-ce7d-45d4-8c34-10b58d387e09",
+              "name": "execution_url",
+              "value": "={{ $json.execution.url || '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4ab65d15-81e3-4d03-9a1f-0d73361a476f",
+      "name": "Log to Errors tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Errors"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "at": "={{ $json.at }}",
+            "workflow": "={{ $json.workflow }}",
+            "node": "={{ $json.node }}",
+            "error": "={{ $json.error }}",
+            "execution_url": "={{ $json.execution_url }}"
+          },
+          "matchingColumns": [
+            "execution_url"
+          ],
+          "schema": [
+            {
+              "id": "at",
+              "displayName": "at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "node",
+              "displayName": "node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error",
+              "displayName": "error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "execution_url",
+              "displayName": "execution_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "634ff5c5-92d5-4377-91a4-e07ffeca0420",
+      "name": "Email ops inbox",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput",
+      "position": [
+        780,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "reviewer@your-company.example",
+        "subject": "=[n8n alert] {{ $('Build alert').item.json.workflow }} failed at {{ $('Build alert').item.json.node }}",
+        "emailType": "html",
+        "message": "=<p><b>Workflow:</b> {{ $('Build alert').item.json.workflow }}<br><b>Node:</b> {{ $('Build alert').item.json.node }}<br><b>Error:</b> {{ $('Build alert').item.json.error }}<br><b>When:</b> {{ $('Build alert').item.json.at }}</p><p><a href=\"{{ $('Build alert').item.json.execution_url }}\">Open the failed execution</a></p>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "webhookId": "57125f04-aa22-45c4-bc0d-a7be7cad5e6f"
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Build alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build alert": {
+      "main": [
+        [
+          {
+            "node": "Log to Errors tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log to Errors tab": {
+      "main": [
+        [
+          {
+            "node": "Email ops inbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "portfolio": "Portfolio build (demo data) - credentials stripped"
+  }
+}

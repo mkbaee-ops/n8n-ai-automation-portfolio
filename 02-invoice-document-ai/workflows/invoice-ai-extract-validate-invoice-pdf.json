@@ -1,0 +1,422 @@
+{
+  "name": "Invoice AI · Extract & validate invoice PDF",
+  "nodes": [
+    {
+      "id": "55805320-7ec9-40be-99b9-96f591f4bb97",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -78,
+        -600
+      ],
+      "parameters": {
+        "content": "## 1 · Read the document\nPassthrough trigger (binary input, so no typed fields). The PDF lives in `$binary` under whatever key the intake used; `Extract PDF text` reads `Object.keys($binary)[0]`.\nUnreadable / scanned PDFs (no text layer, or the extractor throws) skip the AI and go straight to human review.",
+        "height": 380,
+        "width": 1612,
+        "color": 7
+      }
+    },
+    {
+      "id": "33d350fc-d293-4a16-a0f2-bb54c91026ba",
+      "name": "Note 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        -600
+      ],
+      "parameters": {
+        "content": "## 2 · AI extraction to a strict schema\nBasic LLM chain + **manual JSON Schema** (vendor, invoice no, dates, currency, line items, subtotal/tax/total, self-reported confidence). `autoFix` re-prompts a second model when the JSON is malformed. Temperature 0.",
+        "height": 380,
+        "width": 1092,
+        "color": 4
+      }
+    },
+    {
+      "id": "3697ab95-ca12-465b-a872-cc57013e441f",
+      "name": "Note 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2704,
+        -600
+      ],
+      "parameters": {
+        "content": "## 3 · Deterministic validation + dedup\nThe AI never decides if an invoice is OK — code does: required fields, line math (qty × price), Σ lines = subtotal, subtotal + tax = total (±0.02), date sanity, ISO currency, model confidence floor.\nDuplicate check: `vendor|invoice no|total` key looked up in the Invoices tab.",
+        "height": 380,
+        "width": 1300,
+        "color": 3
+      }
+    },
+    {
+      "id": "016b0bf4-ae2a-4bde-a90b-23addfbd6eb6",
+      "name": "When a document arrives",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "edc4f357-9d9b-4fe1-b426-27783dcb3a9c",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ccb2c0d0-f851-42ea-a0f5-a5165ba0476d",
+              "name": "spreadsheet_id",
+              "value": "YOUR_GOOGLE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "f25321bf-459e-4b36-8891-a031c28e69ee",
+              "name": "ap_reviewer_inbox",
+              "value": "reviewer@your-company.example",
+              "type": "string"
+            },
+            {
+              "id": "6f6bae34-d41c-4521-8cf8-6a746806332f",
+              "name": "math_tolerance",
+              "value": "={{ 0.02 }}",
+              "type": "number"
+            },
+            {
+              "id": "e1613743-adea-42a4-87c5-71fede5f97e1",
+              "name": "min_ai_confidence",
+              "value": "={{ 0.85 }}",
+              "type": "number"
+            },
+            {
+              "id": "3512203c-65e8-439d-8bfa-dbdffa9d06f0",
+              "name": "review_timeout_days",
+              "value": "={{ 3 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {
+          "stripBinary": false
+        },
+        "includeOtherFields": true
+      }
+    },
+    {
+      "id": "5249df04-6f44-464b-95c1-d62666125a62",
+      "name": "Extract PDF text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "onError": "continueErrorOutput",
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "={{ Object.keys($binary || {})[0] || 'data' }}",
+        "options": {
+          "joinPages": true,
+          "maxPages": 10
+        }
+      }
+    },
+    {
+      "id": "93498aa4-fb54-4380-9a0c-4be963af07d5",
+      "name": "Has a text layer?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        -40
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "948c16de-198c-41f0-95d2-42610fb21db9",
+              "leftValue": "={{ ($json.text || '').trim().length }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 40
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "1889c1cf-5c36-40da-97a2-3b6d59218bde",
+      "name": "Extract invoice fields",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "executeOnce": false,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "position": [
+        1118,
+        -120
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Extract the invoice below.\n\n--- INVOICE TEXT ---\n{{ $json.text.slice(0, 12000) }}\n--- END ---",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "You are an accounts-payable data-entry specialist. Extract fields from the invoice text into the JSON schema.\nRules:\n- Copy values exactly as printed; do NOT calculate or correct anything (if the printed total looks wrong, still return the printed total).\n- Dates as YYYY-MM-DD. Currency as ISO 4217 code (USD, EUR, ...).\n- Numbers as plain numbers without currency symbols or thousands separators.\n- Use null for anything not present on the document. Never invent an invoice number.\n- confidence: how sure you are that every extracted field is correct (0-1)."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "eaf8039b-d651-4e33-8686-8fcb53e4168b",
+      "name": "Gemini · extractor",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        140
+      ],
+      "parameters": {
+        "modelName": "models/gemini-flash-lite-latest",
+        "options": {
+          "temperature": 0,
+          "maxOutputTokens": 4096
+        }
+      }
+    },
+    {
+      "id": "b21fb2eb-dd0c-4238-9d0d-26abc3715307",
+      "name": "Invoice schema",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1300,
+        140
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"vendor_name\",\n    \"invoice_number\",\n    \"invoice_date\",\n    \"due_date\",\n    \"currency\",\n    \"line_items\",\n    \"subtotal\",\n    \"tax\",\n    \"total\",\n    \"confidence\"\n  ],\n  \"properties\": {\n    \"vendor_name\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"invoice_number\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"invoice_date\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"YYYY-MM-DD\"\n    },\n    \"due_date\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"YYYY-MM-DD\"\n    },\n    \"currency\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"ISO 4217\"\n    },\n    \"line_items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"required\": [\n          \"description\",\n          \"quantity\",\n          \"unit_price\",\n          \"amount\"\n        ],\n        \"properties\": {\n          \"description\": {\n            \"type\": \"string\"\n          },\n          \"quantity\": {\n            \"type\": \"number\"\n          },\n          \"unit_price\": {\n            \"type\": \"number\"\n          },\n          \"amount\": {\n            \"type\": \"number\"\n          }\n        }\n      }\n    },\n    \"subtotal\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ]\n    },\n    \"tax\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ]\n    },\n    \"total\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ]\n    },\n    \"confidence\": {\n      \"type\": \"number\",\n      \"minimum\": 0,\n      \"maximum\": 1\n    }\n  }\n}",
+        "autoFix": true
+      }
+    },
+    {
+      "id": "e5847902-721c-4a4f-a0c5-b158f832e1a7",
+      "name": "Gemini · JSON fixer",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1300,
+        360
+      ],
+      "parameters": {
+        "modelName": "models/gemini-flash-lite-latest",
+        "options": {
+          "temperature": 0,
+          "maxOutputTokens": 4096
+        }
+      }
+    },
+    {
+      "id": "03843f60-11eb-4a3d-8fd9-6a29df093ffb",
+      "name": "Mark unreadable",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1118,
+        380
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "36fd3629-4b21-4ab7-8a71-c1edd1731d9b",
+              "name": "output",
+              "value": "={{ { vendor_name: null, invoice_number: null, invoice_date: null, due_date: null, currency: null, line_items: [], subtotal: null, tax: null, total: null, confidence: 0 } }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9304c6b1-bfa8-4d58-a5e0-959de3b343c9",
+      "name": "Validate invoice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1638,
+        -120
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: multi-rule validation that must emit a list of human-readable issues\n// (loop over line items + cross-field math + date logic). IF/Filter nodes can only branch, not explain.\nconst inv = $json.output || {};\nconst cfg = $('Config').first().json;\nconst meta = $('When a document arrives').first().json;\nconst tol = cfg.math_tolerance;\nconst issues = [];\nconst r2 = n => Math.round(Number(n) * 100) / 100;\nconst close = (a, b) => Math.abs(r2(a) - r2(b)) <= tol;\n\nfor (const f of ['vendor_name', 'invoice_number', 'invoice_date', 'currency', 'total'])\n  if (inv[f] === null || inv[f] === undefined || inv[f] === '') issues.push(`missing ${f}`);\n\nconst items = Array.isArray(inv.line_items) ? inv.line_items : [];\nif (!items.length) issues.push('no line items found');\nitems.forEach((li, i) => {\n  if (!close(Number(li.quantity) * Number(li.unit_price), li.amount))\n    issues.push(`line ${i + 1}: ${li.quantity} x ${li.unit_price} != ${li.amount}`);\n});\nconst lineSum = r2(items.reduce((s, li) => s + Number(li.amount || 0), 0));\nif (inv.subtotal != null && items.length && !close(lineSum, inv.subtotal))\n  issues.push(`line items sum ${lineSum} != subtotal ${inv.subtotal}`);\nconst expectedTotal = r2(Number(inv.subtotal ?? lineSum) + Number(inv.tax ?? 0));\nif (inv.total != null && !close(expectedTotal, inv.total))\n  issues.push(`subtotal + tax = ${expectedTotal} but invoice total says ${inv.total}`);\n\nconst today = DateTime.now().startOf('day');\nconst d = inv.invoice_date ? DateTime.fromISO(inv.invoice_date) : null;\nconst due = inv.due_date ? DateTime.fromISO(inv.due_date) : null;\nif (d && !d.isValid) issues.push(`invoice_date not a valid date (${inv.invoice_date})`);\nif (d && d.isValid && d > today.plus({ days: 1 })) issues.push('invoice_date is in the future');\nif (d && d.isValid && d < today.minus({ days: 365 })) issues.push('invoice_date older than 1 year');\nif (d && due && d.isValid && due.isValid && due < d) issues.push(`due_date ${inv.due_date} is before invoice_date ${inv.invoice_date}`);\nif (inv.currency && !/^[A-Z]{3}$/.test(inv.currency)) issues.push(`currency \"${inv.currency}\" is not ISO 4217`);\nif (Number(inv.confidence) < cfg.min_ai_confidence) issues.push(`AI confidence ${inv.confidence} < ${cfg.min_ai_confidence}`);\n\nconst norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');\nconst dedup_key = inv.invoice_number ? `${norm(inv.vendor_name)}|${norm(inv.invoice_number)}|${r2(inv.total)}` : `noinvno|${meta.doc_id}`;\n\nreturn { json: {\n  doc_id: meta.doc_id, source: meta.source, file_name: meta.file_name, received_at: meta.received_at,\n  vendor_name: inv.vendor_name, invoice_number: inv.invoice_number, invoice_date: inv.invoice_date, due_date: inv.due_date,\n  currency: inv.currency, subtotal: inv.subtotal, tax: inv.tax, total: inv.total, line_items_count: items.length,\n  line_items_json: JSON.stringify(items), ai_confidence: inv.confidence, line_sum: lineSum, expected_total: expectedTotal,\n  issues, issues_text: issues.join('; '), dedup_key,\n} };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "c17f4c2c-8e82-4e2a-ae6e-a158f3d1fae6",
+      "name": "Note 4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        200
+      ],
+      "parameters": {
+        "content": "### Contract\n**In:** one item with the PDF in `$binary` + `doc_id, source, file_name, received_at`\n**Out:** flat validated invoice + `issues[]` + `dedup_key`.\nStateless: safe to re-run.",
+        "height": 260,
+        "width": 676,
+        "color": 5
+      }
+    }
+  ],
+  "connections": {
+    "When a document arrives": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Extract PDF text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF text": {
+      "main": [
+        [
+          {
+            "node": "Has a text layer?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark unreadable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has a text layer?": {
+      "main": [
+        [
+          {
+            "node": "Extract invoice fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark unreadable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract invoice fields": {
+      "main": [
+        [
+          {
+            "node": "Validate invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark unreadable": {
+      "main": [
+        [
+          {
+            "node": "Validate invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini · extractor": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Extract invoice fields",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Invoice schema": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Extract invoice fields",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini · JSON fixer": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Invoice schema",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "portfolio": "Portfolio build (demo data) - credentials stripped"
+  }
+}

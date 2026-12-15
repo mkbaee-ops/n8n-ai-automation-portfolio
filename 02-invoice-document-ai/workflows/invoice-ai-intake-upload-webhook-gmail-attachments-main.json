@@ -1,0 +1,547 @@
+{
+  "name": "Invoice AI · Intake (upload webhook + Gmail attachments) [MAIN]",
+  "nodes": [
+    {
+      "id": "a3492e22-d44a-491d-9161-a67a506d5a66",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -78,
+        -720
+      ],
+      "parameters": {
+        "content": "## Invoice / document AI · Intake  (Portfolio build, demo data)\n- **Webhook** `POST /webhook/invoices/upload` multipart with one PDF → **202** `{doc_id}` or **415** if it is not a PDF\n- **Gmail trigger** polls for unread mail with a PDF attachment and \"invoice\" in the subject (first PDF attachment is processed)\n\nEach PDF is first run through **Extract & validate** (binary in, JSON out, waits for the result while the file is still in scope), then the validated JSON is dispatched to **Route, dedup & human review** as its own execution (`mode: each`, fire-and-forget) so a 3-day human review never blocks intake.",
+        "height": 380,
+        "width": 1976,
+        "color": 7
+      }
+    },
+    {
+      "id": "11f22ee3-bc40-40df-8c5b-004fe993d661",
+      "name": "Upload webhook",
+      "webhookId": "2922a8ca-0095-4863-87c9-615900f50bf5",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "invoices/upload",
+        "responseMode": "responseNode",
+        "options": {
+          "binaryPropertyName": "file"
+        }
+      }
+    },
+    {
+      "id": "4e4bd995-d487-49f9-8c92-f3323d5dfe36",
+      "name": "Is it a PDF?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b2a31687-7ebb-494c-abbc-132fa54c0305",
+              "leftValue": "={{ Object.values($binary || {})[0]?.mimeType || '' }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "application/pdf"
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "4c1f9e03-bc57-49ff-8995-c2f4ae6d9423",
+      "name": "Tag upload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        520,
+        -80
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cda44e17-0479-4270-87fa-4adf4b645ef6",
+              "name": "doc_id",
+              "value": "=DOC-{{ $now.toFormat('yyMMdd-HHmmss') }}-{{ Math.random().toString(36).slice(2,6).toUpperCase() }}",
+              "type": "string"
+            },
+            {
+              "id": "9af5c0d2-223b-415e-be1b-c8d824df295b",
+              "name": "source",
+              "value": "webhook",
+              "type": "string"
+            },
+            {
+              "id": "e02e3adc-c1e0-4069-95bc-65d1b4a2283b",
+              "name": "file_name",
+              "value": "={{ Object.values($binary)[0].fileName }}",
+              "type": "string"
+            },
+            {
+              "id": "6cade584-ca95-4854-87eb-425304d2676f",
+              "name": "received_at",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "stripBinary": false
+        },
+        "includeOtherFields": true,
+        "include": "except",
+        "excludeFields": "headers,params,query,body,webhookUrl,executionMode"
+      }
+    },
+    {
+      "id": "0b5ce56b-0969-459a-9c53-37b88e553d48",
+      "name": "Respond 202 accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        780,
+        -80
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'accepted', doc_id: $json.doc_id, file_name: $json.file_name }) }}",
+        "options": {
+          "responseCode": 202
+        }
+      }
+    },
+    {
+      "id": "e9b87637-cc3a-4c9c-af4c-058b1316dcd2",
+      "name": "Respond 415 not a PDF",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        520,
+        120
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: 'unsupported_media_type', message: 'Send exactly one PDF in the multipart field \"file\".' }) }}",
+        "options": {
+          "responseCode": 415
+        }
+      }
+    },
+    {
+      "id": "5dcfde29-9e69-4971-be52-483c4981170f",
+      "name": "AP inbox (Gmail)",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        -260
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "has:attachment filename:pdf subject:invoice",
+          "readStatus": "unread"
+        },
+        "options": {
+          "downloadAttachments": true
+        }
+      }
+    },
+    {
+      "id": "fa9c0046-ea46-4df2-bdcf-7e52a220745a",
+      "name": "Keep first PDF attachment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        -260
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: binary keys from Gmail are dynamic (attachment_0..n); pick the first PDF and rename it — no native node can select binary by mime type.\nconst out = [];\nfor (const item of $input.all()) {\n  const key = Object.keys(item.binary || {}).find(k => item.binary[k].mimeType === 'application/pdf');\n  if (!key) continue;\n  out.push({ json: { doc_id: 'DOC-' + DateTime.now().toFormat('yyMMdd-HHmmss') + '-' + item.json.id.slice(-4).toUpperCase(),\n                     source: 'gmail: ' + (item.json.from?.value?.[0]?.address || ''), file_name: item.binary[key].fileName,\n                     received_at: DateTime.now().toISO() },\n             binary: { invoice: item.binary[key] } });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "2cfd75ec-2b7b-4ce5-81bb-a60ba736692a",
+      "name": "Extract & validate (sub-workflow)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1144,
+        -180
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SET_ID_OF: Invoice AI · Extract & validate invoice PDF"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {}
+      }
+    },
+    {
+      "id": "11f6807e-f333-4d65-b83f-992759fbc6b9",
+      "name": "Dispatch to Route & review",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1456,
+        -180
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SET_ID_OF: Invoice AI · Route, dedup & human review"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "doc_id": "={{ $json.doc_id }}",
+            "source": "={{ $json.source }}",
+            "file_name": "={{ $json.file_name }}",
+            "received_at": "={{ $json.received_at }}",
+            "vendor_name": "={{ $json.vendor_name }}",
+            "invoice_number": "={{ $json.invoice_number }}",
+            "invoice_date": "={{ $json.invoice_date }}",
+            "due_date": "={{ $json.due_date }}",
+            "currency": "={{ $json.currency }}",
+            "subtotal": "={{ $json.subtotal }}",
+            "tax": "={{ $json.tax }}",
+            "total": "={{ $json.total }}",
+            "line_items_count": "={{ $json.line_items_count }}",
+            "line_items_json": "={{ $json.line_items_json }}",
+            "ai_confidence": "={{ $json.ai_confidence }}",
+            "line_sum": "={{ $json.line_sum }}",
+            "expected_total": "={{ $json.expected_total }}",
+            "issues": "={{ $json.issues }}",
+            "issues_text": "={{ $json.issues_text }}",
+            "dedup_key": "={{ $json.dedup_key }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "doc_id",
+              "displayName": "doc_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "file_name",
+              "displayName": "file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_name",
+              "displayName": "vendor_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_date",
+              "displayName": "invoice_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "due_date",
+              "displayName": "due_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "subtotal",
+              "displayName": "subtotal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "tax",
+              "displayName": "tax",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "total",
+              "displayName": "total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "line_items_count",
+              "displayName": "line_items_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "line_items_json",
+              "displayName": "line_items_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "ai_confidence",
+              "displayName": "ai_confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "line_sum",
+              "displayName": "line_sum",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "expected_total",
+              "displayName": "expected_total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "issues",
+              "displayName": "issues",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "array"
+            },
+            {
+              "id": "issues_text",
+              "displayName": "issues_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "dedup_key",
+              "displayName": "dedup_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Upload webhook": {
+      "main": [
+        [
+          {
+            "node": "Is it a PDF?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is it a PDF?": {
+      "main": [
+        [
+          {
+            "node": "Tag upload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 415 not a PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tag upload": {
+      "main": [
+        [
+          {
+            "node": "Respond 202 accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 202 accepted": {
+      "main": [
+        [
+          {
+            "node": "Extract & validate (sub-workflow)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract & validate (sub-workflow)": {
+      "main": [
+        [
+          {
+            "node": "Dispatch to Route & review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AP inbox (Gmail)": {
+      "main": [
+        [
+          {
+            "node": "Keep first PDF attachment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep first PDF attachment": {
+      "main": [
+        [
+          {
+            "node": "Extract & validate (sub-workflow)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "portfolio": "Portfolio build (demo data) - credentials stripped"
+  }
+}
